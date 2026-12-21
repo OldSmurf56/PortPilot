@@ -115,11 +115,15 @@ header button{min-width:30px;padding:3px 7px}
 .tbar .sep{width:1px;align-self:stretch;background:var(--line);margin:0 3px}
 .tbar.isnet .ser,.tbar:not(.isnet) .net{display:none}
 #filter{width:150px}
-#plotWrap{height:170px;border-bottom:1px solid var(--line);background:var(--term);position:relative}
+#plotWrap{height:170px;min-height:90px;border-bottom:1px solid var(--line);background:var(--term);position:relative}
+#plotGrip{position:absolute;left:0;right:0;bottom:-4px;height:9px;cursor:ns-resize;z-index:2;touch-action:none}
+#plotGrip::after{content:"";position:absolute;left:50%;top:3px;width:42px;height:3px;margin-left:-21px;border-radius:2px;background:var(--line)}
+#plotGrip:hover::after{background:var(--mut)}
 #plot{width:100%;height:100%;display:block}
 #plotLegend{position:absolute;top:4px;left:44px;right:8px;display:flex;flex-wrap:wrap;gap:4px 6px;font-size:11.5px}
 #plotLegend .lg{min-height:20px;padding:0 6px;font-size:11.5px;background:color-mix(in srgb,var(--term) 80%,transparent);border-color:transparent}
 #plotLegend .lg.off{opacity:.45;text-decoration:line-through}
+#plotLegend .lg.mode{color:var(--ink);border-color:var(--line);margin-left:auto}
 #term{overflow:auto;background:var(--term);padding:6px 10px;font:12.5px/1.45 "Cascadia Mono","Cascadia Code",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 #term .ln{min-height:1.45em}
 #term .ts{color:var(--mut);margin-right:8px;user-select:none}
@@ -160,7 +164,7 @@ header button{min-width:30px;padding:3px 7px}
     <span class="sep ser"></span>
     <button id="bFlashT" class="ser" title="Flash firmware (.bin) med esptool">⤓ Flash</button>
   </div>
-  <div id="plotWrap" hidden><canvas id="plot"></canvas><div id="plotLegend"></div></div>
+  <div id="plotWrap" hidden><canvas id="plot"></canvas><div id="plotLegend"></div><div id="plotGrip" title="Træk for at ændre højden"></div></div>
   <div id="term"></div>
   <form class="sendbar" id="sendForm">
     <input type="text" id="sendIn" class="mono" placeholder="Send … (↑/↓ historik, \n \r \xNN understøttes)" autocomplete="off">
@@ -592,7 +596,7 @@ function newSession(port) {
     reset: S.settings.resets[key] || p?.resetDefault || "en",
     status: "starting", lines: [], chunks: [], partial: "", pendingEl: null, rx: 0, tx: 0, dtr: false, rts: false,
     ts: true, hex: false, plot: false, paused: false, filter: "", rec: null, recBuf: [], yieldWhy: null, decoder: new TextDecoder("utf-8"),
-    series: new Map(), queue: [], proc: null, histIdx: -1,
+    series: new Map(), queue: [], proc: null, histIdx: -1, splitPlot: ls("cpbx.plotSplit") === "1",
   };
 }
 
@@ -907,36 +911,69 @@ function plotParse(s, ln) {
     ser.push(v); if (ser.length > 600) ser.shift();
   }
 }
+// canvas can't read light-dark() variables: resolve a theme color through a probe element
+function themeColor(v) {
+  const p = document.createElement("span"); p.style.color = `var(${v})`; p.style.display = "none";
+  document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c || "#888";
+}
 function drawPlot() {
   const s = act(); const cv = $("plot"); if (!s || !s.plot) return;
   const w = cv.clientWidth, hgt = cv.clientHeight, dpr = devicePixelRatio || 1;
-  if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = hgt * dpr; }
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hgt * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hgt * dpr); }
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hgt);
   s.hiddenSeries ||= new Set();
-  const vis = [...s.series].filter(([n]) => !s.hiddenSeries.has(n));
-  const all = vis.map(([, v]) => v).flat();
   const leg = $("plotLegend");
   if (!s.series.size) { leg.replaceChildren(h("span", { class: "mut", text: "Ingen tal fundet endnu — plotteren læser 'navn: 12.3', 'a=1 b=2', rene tal pr. linje og ESPHome 'Sending state'." })); return; }
-  let lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1; if (lo === hi) { lo -= 1; hi += 1; }
-  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
-  const y = (v) => hgt - 14 - ((v - lo) / (hi - lo)) * (hgt - 48);
-  g.strokeStyle = getComputedStyle(document.body).getPropertyValue("--line"); g.lineWidth = 1; g.fillStyle = getComputedStyle(document.body).getPropertyValue("--mut"); g.font = "11px Consolas, monospace";
-  for (let i = 0; i <= 3; i++) { const v = lo + ((hi - lo) * i) / 3, yy = y(v); g.beginPath(); g.moveTo(44, yy); g.lineTo(w - 6, yy); g.stroke(); g.fillText(Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2), 4, yy + 4); }
-  let i = 0; const legKids = []; const N = Math.max(60, ...[...s.series.values()].map((x) => x.length)) - 1;
-  for (const [name, ser] of s.series) {
-    const col = PLOT_COLORS[i++ % PLOT_COLORS.length];
-    const off = s.hiddenSeries.has(name);
-    if (!off) {
-      g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
-      ser.forEach((v, k) => { const x = 44 + ((w - 50) * k) / N; k ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
-      g.stroke();
+  const lineCol = themeColor("--line"), mutCol = themeColor("--mut");
+  const colors = new Map([...s.series.keys()].map((n, k) => [n, PLOT_COLORS[k % PLOT_COLORS.length]]));
+  const vis = [...s.series].filter(([n]) => !s.hiddenSeries.has(n));
+  const N = Math.max(60, ...[...s.series.values()].map((x) => x.length)) - 1;
+  // one lane with all visible series, or one lane per series ("Opdelt")
+  const lanes = s.splitPlot ? vis.map((e) => [e]) : [vis];
+  const top = 30, bottom = 8, gap = s.splitPlot ? 10 : 0;
+  const laneH = Math.max(20, (hgt - top - bottom - gap * (lanes.length - 1)) / Math.max(1, lanes.length));
+  g.font = "11px Consolas, monospace"; g.lineWidth = 1;
+  lanes.forEach((lane, li) => {
+    const all = lane.map(([, v]) => v).flat();
+    if (!all.length) return;
+    let lo = Math.min(...all), hi = Math.max(...all); if (lo === hi) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+    const y0 = top + li * (laneH + gap);
+    const y = (v) => y0 + laneH - ((v - lo) / (hi - lo)) * laneH;
+    const ticks = laneH < 60 ? 1 : laneH < 110 ? 2 : 3;
+    g.strokeStyle = lineCol; g.fillStyle = mutCol;
+    for (let t = 0; t <= ticks; t++) {
+      const v = lo + ((hi - lo) * t) / ticks, yy = y(v);
+      g.beginPath(); g.moveTo(44, yy); g.lineTo(w - 6, yy); g.stroke();
+      g.fillText(Math.abs(v) >= 1000 ? v.toFixed(0) : Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2), 4, yy + 4);
     }
-    legKids.push(h("button", { type: "button", class: "lg" + (off ? " off" : ""), style: `color:${col}`, title: off ? "Vis serien" : "Skjul serien (aksen tilpasses de synlige)", text: `■ ${name}: ${ser[ser.length - 1]}`,
-      onclick: () => { off ? s.hiddenSeries.delete(name) : s.hiddenSeries.add(name); drawPlot(); } }));
-  }
+    for (const [name, ser] of lane) {
+      g.strokeStyle = colors.get(name); g.lineWidth = 1.6; g.beginPath();
+      ser.forEach((v, k) => { const x = 44 + ((w - 50) * k) / N; k ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+      g.stroke(); g.lineWidth = 1;
+      if (s.splitPlot) { g.fillStyle = colors.get(name); g.fillText(name, w - 8 - g.measureText(name).width, y0 + 11); }
+    }
+  });
+  const legKids = [...s.series].map(([name, ser]) => {
+    const off = s.hiddenSeries.has(name);
+    return h("button", { type: "button", class: "lg" + (off ? " off" : ""), style: `color:${colors.get(name)}`, title: off ? "Vis serien" : "Skjul serien", text: `■ ${name}: ${ser[ser.length - 1]}`,
+      onclick: () => { off ? s.hiddenSeries.delete(name) : s.hiddenSeries.add(name); drawPlot(); } });
+  });
+  legKids.push(h("button", { type: "button", class: "lg mode", title: s.splitPlot ? "Vis alle serier i én graf" : "Giv hver serie sin egen graf og akse", text: s.splitPlot ? "▭ Samlet" : "☰ Opdelt",
+    onclick: () => { s.splitPlot = !s.splitPlot; ls("cpbx.plotSplit", s.splitPlot ? "1" : "0"); drawPlot(); } }));
   leg.replaceChildren(...legKids);
 }
 const plotRo = new ResizeObserver(() => drawPlot()); plotRo.observe($("plotWrap"));
+// drag handle: plot height, remembered between sessions
+{
+  const wrap = $("plotWrap"), grip = $("plotGrip");
+  const saved = parseInt(ls("cpbx.plotH") || "", 10); if (saved >= 90) wrap.style.height = saved + "px";
+  let startY = 0, startH = 0;
+  const move = (e) => { const max = Math.max(120, $("mon").clientHeight - 160); wrap.style.height = Math.min(max, Math.max(90, startH + e.clientY - startY)) + "px"; };
+  const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); ls("cpbx.plotH", String(wrap.offsetHeight)); };
+  grip.addEventListener("pointerdown", (e) => { e.preventDefault(); startY = e.clientY; startH = wrap.offsetHeight; window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); });
+  grip.addEventListener("dblclick", () => { wrap.style.height = "170px"; ls("cpbx.plotH", "170"); });
+}
 
 // ---------------------------------------------------------------- header buttons & settings
 function syncHeader() {
