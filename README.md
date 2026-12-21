@@ -1,0 +1,87 @@
+<p align="center"><img src="docs/icon.png" width="96" alt=""></p>
+
+<h1 align="center">PortPilot</h1>
+
+<p align="center">Overblik over COM-porte, seriel monitor, flash med esptool og ESPHome-logs over netværket — i ét lille Windows-program.</p>
+
+---
+
+## Hent og kør
+
+1. Gå til **[Releases](../../releases/latest)** og hent `PortPilot-x.y.z-win.zip`.
+2. Pak zip-filen ud i en mappe, fx `C:\Programmer\PortPilot` eller `Dokumenter\PortPilot`.
+3. Start `PortPilot.exe`.
+
+Første gang viser Windows sikkert **"Windows beskyttede din pc"**, fordi programmet ikke er kodesigneret. Klik **Flere oplysninger → Kør alligevel**. Kildekoden ligger her i repoet, og hver zip bygges automatisk af GitHub ud fra præcis den kode, så du kan se, hvad du kører.
+
+Windows Firewall spørger muligvis, om PortPilot må bruge netværket. Sig ja til **private netværk**, ellers kan programmet ikke finde ESPHome-enheder.
+
+**Krav:** Windows 10 eller 11. .NET Framework 4.8 og Microsoft Edge WebView2 følger med Windows, så der skal normalt ikke installeres noget ekstra.
+
+## Hvad kan den?
+
+**USB og serielle porte**
+- Live-liste over COM-porte. Nye porte markeres med **NEW**, og du får en notifikation.
+- Genkender chippen ud fra VID:PID, også når Windows bare skriver "USB Serial Device": ESP32 (native USB), CP210x, CH340/CH9102/CH343, FTDI, Raspberry Pi Pico, Arduino, Teensy, ST-LINK m.fl.
+- Status **READY / IN USE / MONITOR**, så du kan se, om et andet program har porten åben.
+- Kaldenavne. Navnet følger boardet via serienummer eller MAC, også hvis du flytter det til en anden USB-port.
+- Klik på et kort for at kopiere `COMx`.
+
+**Seriel monitor**
+- Åbner uden at skifte DTR/RTS, så boardet ikke resettes.
+- **⚡ Frigiv ved fokus-tab** eller **📌 Hold åben**. Porten frigives automatisk, mens esptool, avrdude, bossac, openocd, picotool, ESPHome eller arduino-cli flasher, og genåbnes bagefter.
+- ANSI-farver (ESPHome), regex-filter, fremhævning, tidsstempler, HEX-visning og plotter (forstår ESPHome-linjer med "Sending state").
+- Logning til fil, kommandohistorik, DTR/RTS, reset-metoder og ESP download-mode.
+
+**Flash firmware (⤓)**
+- Træk en `.bin` ind. Adressen foreslås ud fra filnavnet: *factory/merged* → `0x0`, ellers `0x10000`.
+- Finder esptool automatisk i PATH, Arduino IDE, PlatformIO eller Python, eller i en sti du angiver under ⚙.
+
+**Netværk**
+- Finder ESPHome-enheder automatisk (mDNS) og viser deres logs via det native API, ligesom "Logs" i ESPHome-dashboardet.
+- Rå TCP-seriel til ser2net, ESP-Link, ESPHome `stream_server` m.m.
+- ESPHome-delen kræver Python 3.11+ med pakken `aioesphomeapi`. Programmet tilbyder at installere pakken, når der er brug for den.
+
+**Andet**
+- Ikon i systembakken med portliste. Lukker du vinduet, kører PortPilot videre i baggrunden; afslut via højreklik på ikonet.
+- Global genvej **Alt+Shift+C** viser og skjuler vinduet.
+- Widget-tilstand (📌): uden ramme og altid øverst.
+- Giver besked, når der findes en ny version her på GitHub.
+
+Indstillinger, kaldenavne og API-nøgler gemmes lokalt i `%LOCALAPPDATA%\PortPilot\settings.json`. Logs gemmes som standard i `Dokumenter\PortPilot`.
+
+## Byg selv
+
+Kræver [.NET SDK 8](https://dotnet.microsoft.com/download) og Python 3 på Windows:
+
+```powershell
+python tools/build_ui.py
+dotnet build src/PortPilot/PortPilot.csproj -c Release -o out
+out\PortPilot.exe
+```
+
+**Struktur**
+
+| Sti | Indhold |
+| --- | --- |
+| `ui/template.html` | Hele brugerfladen (HTML/CSS/JS) |
+| `ui/cpb_api.py` | ESPHome API-bro (Python, aioesphomeapi) |
+| `src/PortPilot/Helper.cs` | Port-overvågning (SetupAPI), seriel/TCP-bro, mDNS-søgning |
+| `src/PortPilot/MainForm.cs` | WebView2-vindue, systembakke, filer og processer |
+| `src/PortPilot/shim.js` | Broen mellem siden og programmet |
+| `tools/build_ui.py` | Samler `ui/index.html`, som bygges ind i exe'en |
+
+## Ny version
+
+Opdatér `main`, og lav et tag:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+GitHub Actions bygger zip-filen og opretter releasen automatisk.
+
+## Licens
+
+MIT — se [LICENSE](LICENSE).

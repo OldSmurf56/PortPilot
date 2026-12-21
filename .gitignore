@@ -1,0 +1,7 @@
+bin/
+obj/
+out/
+*.user
+.vs/
+src/PortPilot/ui/index.html
+PortPilot-*.zip

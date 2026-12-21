@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PortPilot</title>
+<meta name="claude:search" content="A Windows desktop widget that lists USB and serial COM ports live, identifies ESP32, Arduino, RP2040 and USB-UART chips, and shows when a port is in use. It includes a serial monitor that releases the port while you flash firmware, with ANSI colours, filters, a plotter and logging. Dark, compact tool styled like a Windows 11 gadget; similar to a serial terminal or COM port monitor.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications", "menu-bar", "shortcuts", "overlay"]}</script>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f5,#111418);--pan:light-dark(#ffffff,#1a1e24);--pan2:light-dark(#f5f7fa,#20252d);--line:light-dark(#d9dee6,#2b313a);--ink:light-dark(#151a21,#e7ebf0);--mut:light-dark(#5d6775,#8d97a5);--acc:#18c46f;--acc2:light-dark(#0b8a4c,#3ee08f);--blue:light-dark(#1f6fd1,#5aa2ff);--amb:light-dark(#b86e00,#ffb547);--red:light-dark(#c62828,#ff6b6b);--term:light-dark(#fbfcfd,#0c0e11)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--pan2);border:1px solid var(--line);border-radius:6px;padding:4px 9px;cursor:pointer;min-height:28px}
+button:hover{border-color:var(--mut)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+button:disabled{opacity:.45;cursor:default}button.on{background:color-mix(in srgb,var(--blue) 22%,var(--pan2));border-color:var(--blue)}
+select,input[type=text],input[type=number],textarea{background:var(--pan2);border:1px solid var(--line);border-radius:6px;padding:4px 8px;min-height:28px}
+.mono{font-family:"Cascadia Mono","Cascadia Code",Consolas,monospace}
+.mut{color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-rows:auto 1fr;height:100vh}
+header{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--pan);border-bottom:1px solid var(--line);app-region:drag;-webkit-app-region:drag;user-select:none}
+header *{app-region:no-drag;-webkit-app-region:no-drag}
+header .logo{width:22px;height:22px;border-radius:5px;flex:none}
+header h1{font-size:14px;font-weight:600;margin:0;white-space:nowrap;app-region:drag;-webkit-app-region:drag}
+@media(max-width:480px){header .count{display:none}}
+header .count{white-space:nowrap;font-size:12px;color:var(--mut);app-region:drag;-webkit-app-region:drag}
+header .sp{flex:1;align-self:stretch;app-region:drag;-webkit-app-region:drag}
+header button{min-width:30px;padding:3px 7px}
+#main{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr);min-height:0}
+#main.nomon{grid-template-columns:minmax(0,1fr)}
+#main.nomon #mon{display:none}
+@media (max-width:760px){#main:not(.nomon){grid-template-columns:minmax(0,1fr)}#main:not(.nomon) #list{display:none}#main.showlist #list{display:block}#main.showlist #mon{display:none}}
+</style>
+<div id="app">
+<header>
+  <canvas class="logo" id="logo" width="44" height="44"></canvas>
+  <h1>PortPilot</h1><span class="count" id="count"></span>
+  <span class="sp"></span>
+  <button id="bBack" title="Tilbage til portlisten" hidden>☰</button>
+  <button id="bTop" title="Widget-tilstand: altid øverst, uden ramme">📌</button>
+  <button id="bNotify" title="Notifikation ved nye porte">🔔</button>
+  <button id="bSound" title="Lyd ved til/fra">🔊</button>
+  <button id="bSet" title="Indstillinger">⚙</button>
+  <button id="bMin" title="Minimér" hidden>–</button>
+  <button id="bClose" title="Luk" hidden>✕</button>
+</header>
+<div id="main" class="nomon">
+
+<style>
+#list{overflow:auto;padding:10px;border-right:1px solid var(--line)}
+.banner{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.banner b{display:block;margin-bottom:4px}
+.banner button{margin-top:8px;background:var(--acc);color:#04170c;border-color:var(--acc);font-weight:600}
+.sec{display:flex;align-items:center;gap:6px;margin:6px 2px 8px;font-size:12px;color:var(--mut);font-weight:600;cursor:default}
+.sec button{font-size:12px;min-height:22px;padding:1px 7px}
+.card{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin-bottom:8px;cursor:pointer;transition:border-color .2s,box-shadow .4s}
+.card:hover{border-color:var(--mut)}
+.card.new{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc),0 0 18px color-mix(in srgb,var(--acc) 45%,transparent)}
+.card .com{font:700 19px/1 "Cascadia Mono",Consolas,monospace;grid-row:span 2}
+.card .com.nt{font-size:12px;width:46px;text-align:center;padding:5px 0;border-radius:6px;background:var(--pan2);border:1px solid var(--line)}
+.card.gone{opacity:.6}
+.b-esp{color:var(--blue)}.b-keyok{color:var(--acc2)}.b-keybad{color:var(--red)}
+.keyrow{display:flex;gap:6px;margin-top:4px}.keyrow input{flex:1}
+#nKeyState{font-size:12px;margin-top:4px}.b-tcp{color:var(--mut)}.b-key{color:var(--amb)}
+.card .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .det{grid-column:2;grid-row:2;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .acts{display:flex;gap:4px;justify-self:end;grid-column:3;grid-row:2}
+.card .acts button{min-height:26px;padding:1px 7px;font-size:12px}
+.tags{display:flex;gap:5px;align-items:center;grid-column:3;grid-row:1;justify-self:end}
+.badge{font-size:10.5px;font-weight:700;letter-spacing:.02em;padding:2px 6px;border-radius:5px;border:1px solid currentColor;white-space:nowrap}
+.b-ready{color:var(--acc2)}.b-busy{color:var(--amb)}.b-monitor{color:var(--blue)}.b-skipped,.b-unknown,.b-timeout{color:var(--mut)}
+.b-new{background:var(--acc);color:#04170c;border-color:var(--acc)}
+.copied{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--pan) 85%,transparent);border-radius:10px;font-weight:600;color:var(--acc2);pointer-events:none;animation:fade 1.2s forwards}
+@keyframes fade{0%,60%{opacity:1}100%{opacity:0}}
+.empty{color:var(--mut);padding:18px 6px;text-align:center}
+#events{font-size:12px;max-height:180px;overflow:auto;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:6px 9px}
+#events div{display:flex;gap:8px;padding:2px 0;border-bottom:1px dashed var(--line)}
+#events div:last-child{border:0}
+.up{color:var(--acc2)}.dn{color:var(--red)}
+#uploadInfo{font-size:12px;color:var(--amb);margin:0 2px 8px}
+</style>
+<section id="list">
+  <div id="banner"></div>
+  <div id="uploadInfo" hidden></div>
+  <div class="sec">USB-seriel<span class="sp"></span></div>
+  <div id="usb"></div>
+  <div class="sec">Netværk <span id="netCount"></span><span style="flex:1"></span><button id="bScan" title="Søg efter ESPHome-enheder (mDNS)">⟳ Scan</button><button id="bAddNet" title="Tilføj ESPHome-enhed eller TCP-seriel manuelt">+ Tilføj</button></div>
+  <div id="net"></div>
+  <div class="sec"><button id="bSys">▸</button> System &amp; Bluetooth <span id="sysCount"></span></div>
+  <div id="sys" hidden></div>
+  <div class="sec"><button id="bEv">▸</button> Hændelser <span class="sp" style="flex:1"></span><button id="bEvClr" title="Ryd hændelser">Ryd</button></div>
+  <div id="events" hidden></div>
+</section>
+
+<style>
+#mon{display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+#mon>*{flex:none}#mon>#term{flex:1 1 0;min-height:0}#mon>[hidden]{display:none}
+#tabs{display:flex;gap:2px;padding:6px 8px 0;background:var(--pan);border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{display:flex;align-items:center;gap:6px;padding:5px 8px 6px 10px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;cursor:pointer;white-space:nowrap;font-size:13px}
+.tab.act{background:var(--bg);border-color:var(--line)}
+.tab .dot{width:8px;height:8px;border-radius:50%;background:var(--mut)}
+.tab .dot.open{background:var(--acc)}.tab .dot.yielded{background:var(--amb)}.tab .dot.waiting,.tab .dot.lost{background:var(--red)}
+.tab button{min-height:20px;padding:0 5px;border:0;background:none;font-size:13px}
+.tbar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--pan)}
+.tbar select{min-height:26px;padding:1px 4px}
+.tbar button{min-height:26px;padding:1px 7px;font-size:12.5px}
+.tbar .grp{display:flex;gap:3px;align-items:center}
+.tbar .sep{width:1px;align-self:stretch;background:var(--line);margin:0 3px}
+#filter{width:150px}
+#plotWrap{height:170px;border-bottom:1px solid var(--line);background:var(--term);position:relative}
+#plot{width:100%;height:100%;display:block}
+#plotLegend{position:absolute;top:4px;left:8px;display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px}
+#term{overflow:auto;background:var(--term);padding:6px 10px;font:12.5px/1.45 "Cascadia Mono","Cascadia Code",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#term .ln{min-height:1.45em}
+#term .ts{color:var(--mut);margin-right:8px;user-select:none}
+#term .sys{color:var(--blue);font-style:italic}
+#term .tx{color:var(--acc2)}
+#term .hl-red{background:color-mix(in srgb,var(--red) 16%,transparent)}
+#term .hl-yellow{background:color-mix(in srgb,var(--amb) 16%,transparent)}
+#term .hl-green{background:color-mix(in srgb,var(--acc) 16%,transparent)}
+#term .hl-blue{background:color-mix(in srgb,var(--blue) 16%,transparent)}
+#term mark{background:color-mix(in srgb,var(--amb) 45%,transparent);color:inherit}
+.sendbar{display:flex;gap:6px;padding:6px 8px;border-top:1px solid var(--line);background:var(--pan)}
+.sendbar input{flex:1}
+.status{display:flex;gap:12px;padding:3px 10px;font-size:11.5px;color:var(--mut);background:var(--pan);border-top:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.status b{color:var(--ink);font-weight:600}
+</style>
+<section id="mon">
+  <div id="tabs"></div>
+  <div class="tbar">
+    <div class="grp"><select id="baud" title="Baudrate"></select></div>
+    <button id="bMode" title="Skift mellem: frigiv porten når vinduet mister fokus / hold den åben">⚡ Frigiv ved fokus-tab</button>
+    <span class="sep"></span>
+    <button id="bTs" title="Tidsstempler">🕒</button>
+    <select id="ansi" title="ANSI-farver"><option value="color">ANSI farver</option><option value="strip">ANSI fjern</option><option value="raw">ANSI rå</option></select>
+    <button id="bHex" title="Hex-visning">HEX</button>
+    <button id="bPlot" title="Plotter (tal fra linjer, ESPHome 'Sending state')">📈</button>
+    <span class="sep"></span>
+    <input type="text" id="filter" placeholder="Filter (regex)" title="Vis kun linjer der matcher">
+    <button id="bPause" title="Pause autoscroll">⏸</button>
+    <button id="bClear" title="Ryd">Ryd</button>
+    <button id="bRec" title="Optag log til fil">● Log</button>
+    <button id="bSave" title="Gem hele bufferen som fil">💾</button>
+    <span class="sep"></span>
+    <button id="bDtr" title="DTR-linje">DTR</button>
+    <button id="bRts" title="RTS-linje">RTS</button>
+    <select id="resetMode" title="Reset-metode"><option value="en">⟳ Reset (RTS→EN)</option><option value="usbjtag">⟳ Reset (ESP native USB)</option><option value="dtr">⟳ Reset (DTR, Arduino)</option><option value="boot">⤓ ESP download-mode</option></select>
+    <button id="bReset">Kør</button>
+    <span class="sep"></span>
+    <button id="bFlashT" title="Flash firmware (.bin) med esptool">⤓ Flash</button>
+  </div>
+  <div id="plotWrap" hidden><canvas id="plot"></canvas><div id="plotLegend"></div></div>
+  <div id="term"></div>
+  <form class="sendbar" id="sendForm">
+    <input type="text" id="sendIn" class="mono" placeholder="Send … (↑/↓ historik, \n \r \xNN understøttes)" autocomplete="off">
+    <select id="eol" title="Linjeafslutning"><option value="\n">LF</option><option value="\r\n">CRLF</option><option value="\r">CR</option><option value="">Ingen</option></select>
+    <button type="submit">Send</button>
+  </form>
+  <div class="status" id="status"></div>
+</section>
+</div>
+</div>
+
+<style>
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:10;padding:12px}
+.modal[hidden]{display:none}
+.dlg{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:16px;width:min(520px,100%);max-height:calc(100vh - 24px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.dlg h2{margin:0 0 10px;font-size:16px}
+.dlg label{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.dlg label.col{display:block}
+.dlg textarea{width:100%;min-height:80px;margin-top:4px}
+.dlg .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.dlg .ok{background:var(--acc);color:#04170c;border-color:var(--acc);font-weight:600}
+.hint{font-size:12px;color:var(--mut)}
+#toast{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:var(--pan);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:20}
+</style>
+<div class="modal" id="nickModal" hidden><form class="dlg" id="nickForm">
+  <h2 id="nickTitle">Kaldenavn</h2>
+  <input type="text" id="nickIn" style="width:100%" placeholder="fx Vejrstation ESP32-S3">
+  <p class="hint" id="nickHint"></p>
+  <div class="row"><button type="submit" class="ok">Gem</button><button type="button" id="nickClear">Fjern</button><button type="button" id="nickCancel">Annullér</button></div>
+</form></div>
+
+<div class="modal" id="setModal" hidden><div class="dlg">
+  <h2>Indstillinger</h2>
+  <label>Notifikation ved ny port <input type="checkbox" id="sNotify"></label>
+  <label>Lyd ved til/fra <input type="checkbox" id="sSound"></label>
+  <label>Kopiér ny port til udklipsholder automatisk <input type="checkbox" id="sAutoCopy"></label>
+  <label>Åbn monitor automatisk for ny USB-port <input type="checkbox" id="sAutoMon"></label>
+  <label>Optag log automatisk når monitor åbnes <input type="checkbox" id="sAutoLog"></label>
+  <label>Optaget-tjek (READY/IN USE) <select id="sBusy"><option value="0">Fra</option><option value="2000">Hvert 2. sek</option><option value="4000">Hvert 4. sek</option><option value="10000">Hvert 10. sek</option></select></label>
+  <label>Standard-baudrate <select id="sBaud"></select></label>
+  <label>Global genvej (vis/skjul) <input type="text" id="sHotkey" placeholder="Alt+Shift+C" style="width:130px"></label>
+  <label>Max linjer i buffer <input type="number" id="sMax" min="1000" max="200000" step="1000" style="width:110px"></label>
+  <label class="col">Fremhævning (én pr. linje: <span class="mono">regex =&gt; red|yellow|green|blue</span>)
+    <textarea id="sHl" class="mono"></textarea></label>
+  <label class="col">Log-mappe <input type="text" id="sLogDir" style="width:100%;margin-top:4px"></label>
+  <label class="col">esptool (tom = find automatisk: PATH, Arduino IDE, PlatformIO, Python) <input type="text" id="sEsptool" class="mono" style="width:100%;margin-top:4px" placeholder="C:\\Tools\\esptool\\esptool.exe"></label>
+  <div class="row">
+    <button class="ok" id="sSave">Gem</button><button id="sCancel">Luk</button>
+  </div>
+  <div class="row">
+    <button id="sOpenJson">Åbn settings.json</button><button id="sOpenLogs">Åbn log-mappe</button><button id="sDevMgr">Enhedshåndtering</button><button id="sPerm">Tilladelser…</button><button id="sRebuild">Genbyg hjælper</button>
+  </div>
+  <p class="hint" id="sInfo"></p>
+</div></div>
+<style>
+#drop{border:2px dashed var(--line);border-radius:10px;padding:16px;text-align:center;cursor:pointer;margin:6px 0 4px}
+#drop.over{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent)}
+#drop b{display:block;font-size:14px}
+#fProg{height:8px;border-radius:4px;background:var(--pan2);overflow:hidden;margin-top:10px}
+#fProg i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#fLog{background:var(--term);border:1px solid var(--line);border-radius:8px;padding:6px 8px;height:150px;overflow:auto;font:12px/1.4 "Cascadia Mono",Consolas,monospace;white-space:pre-wrap;margin-top:8px}
+</style>
+<div class="modal" id="flashModal" hidden><div class="dlg" style="width:min(600px,100%)">
+  <h2 id="fTitle">Flash firmware</h2>
+  <div id="drop"><b id="fFile">Vælg eller træk en .bin-fil hertil</b><span class="hint" id="fFileInfo">ESPHome: brug "Factory"-filen til nye boards, "OTA"-filen til opdatering.</span></div>
+  <input type="file" id="fInput" accept=".bin" hidden>
+  <label>Adresse <select id="fOffset"><option value="0x0">0x0 — factory / merged (komplet image)</option><option value="0x10000">0x10000 — kun app (bootloader findes allerede)</option></select></label>
+  <label>Baudrate <select id="fBaud"><option>115200</option><option>230400</option><option selected>460800</option><option>921600</option></select></label>
+  <label>Slet hele flash først (erase) <input type="checkbox" id="fErase"></label>
+  <label>Åbn seriel monitor bagefter <input type="checkbox" id="fMon" checked></label>
+  <p class="hint" id="fTool">Leder efter esptool…</p>
+  <div id="fProg"><i></i></div>
+  <div id="fLog"></div>
+  <div class="row"><button class="ok" id="fStart">⤓ Flash</button><button id="fAbort" hidden>Afbryd</button><button id="fClose">Luk</button></div>
+</div></div>
+<div class="modal" id="netModal" hidden><form class="dlg" id="netForm">
+  <h2 id="nTitle">Netværksenhed</h2>
+  <label>Type <select id="nType"><option value="api">ESPHome (native API, port 6053)</option><option value="tcp">Rå TCP-seriel (ser2net, ESP-Link, stream_server…)</option></select></label>
+  <label>Navn <input type="text" id="nName" placeholder="fx vejrstation" style="width:240px"></label>
+  <label>Host / IP <input type="text" id="nHost" class="mono" placeholder="192.168.1.57 eller vejrstation.local" style="width:240px"></label>
+  <label>Port <input type="number" id="nPort" min="1" max="65535" style="width:110px"></label>
+  <label class="col" id="nKeyRow">API-nøgle (encryption key fra YAML: <span class="mono">api: encryption: key:</span>)
+    <span class="keyrow"><input type="password" id="nKey" class="mono" placeholder="fx 0Ab1Cd…= (44 tegn)" autocomplete="off"><button type="button" id="nShow" title="Vis/skjul nøgle">👁</button></span>
+    <span id="nKeyState" class="mut"></span></label>
+  <p class="hint" id="nInfo"></p>
+  <div id="nPy" class="hint"></div>
+  <div class="row"><button type="submit" class="ok">Gem og forbind</button><button type="button" id="nSaveOnly">Gem</button><button type="button" id="nDelete">Slet</button><button type="button" id="nCancel">Annullér</button></div>
+</form></div>
+<div id="toast" hidden></div>
+
+<script type="text/plain" id="helper-src">/*HELPER_SRC*/</script>
+<script type="text/plain" id="api-src">/*API_SRC*/</script>
+
+<script type="module">
+{
+const $ = (id) => document.getElementById(id);
+const h = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+};
+const BAUDS = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 1500000, 2000000];
+const UPLOADER_LABEL = { esptool: "esptool", avrdude: "avrdude", bossac: "bossac", openocd: "OpenOCD", picotool: "picotool", "dfu-util": "dfu-util", stm32flash: "stm32flash", esphome: "ESPHome", "arduino-cli": "arduino-cli" };
+
+// ---------------------------------------------------------------- chip database (VID:PID)
+const CHIPS = {
+  "303A:1001": "ESP32-S3/C3/C6 native USB (JTAG/CDC)", "303A:0002": "ESP32-S2 native USB CDC", "303A:1002": "ESP32 USB-OTG", "303A:4001": "ESP32-S2 (TinyUSB)", "303A:80D1": "ESP32-S3 (Arduino CDC)",
+  "10C4:EA60": "Silicon Labs CP210x", "10C4:EA70": "Silicon Labs CP2105 dual", "10C4:EA71": "Silicon Labs CP2108",
+  "1A86:7523": "QinHeng CH340", "1A86:5523": "QinHeng CH341", "1A86:7522": "QinHeng CH340K", "1A86:55D4": "QinHeng CH9102", "1A86:55D3": "QinHeng CH343", "1A86:55D2": "QinHeng CH342 dual", "1A86:55D5": "QinHeng CH9104", "1A86:55DE": "QinHeng CH9101",
+  "0403:6001": "FTDI FT232R", "0403:6010": "FTDI FT2232", "0403:6011": "FTDI FT4232", "0403:6014": "FTDI FT232H", "0403:6015": "FTDI FT231X/FT230X",
+  "2E8A:0005": "Raspberry Pi Pico (MicroPython)", "2E8A:000A": "Raspberry Pi Pico (SDK CDC)", "2E8A:000C": "Raspberry Pi Debug Probe", "2E8A:0009": "Raspberry Pi Pico 2 (SDK CDC)", "2E8A:000F": "Raspberry Pi Pico 2 (MicroPython)", "2E8A:0003": "RP2040 BOOTSEL",
+  "2341:0043": "Arduino Uno R3", "2341:0001": "Arduino Uno", "2341:0042": "Arduino Mega 2560", "2341:0010": "Arduino Mega 2560", "2341:8036": "Arduino Leonardo", "2341:8037": "Arduino Micro", "2341:0058": "Arduino Nano Every", "2341:805A": "Arduino Nano 33 BLE", "2341:8057": "Arduino Nano 33 IoT", "2341:0070": "Arduino Nano ESP32", "2341:1002": "Arduino Uno R4 Minima", "2341:1006": "Arduino Uno R4 WiFi", "2341:025E": "Arduino Nano RP2040 Connect",
+  "16C0:0483": "Teensy (USB Serial)", "16C0:0489": "Teensy (Serial+MIDI)",
+  "0483:5740": "STM32 Virtual COM", "0483:374B": "ST-LINK/V2-1", "0483:3752": "ST-LINK/V2-1", "0483:374E": "ST-LINK/V3", "0483:374F": "ST-LINK/V3",
+  "067B:2303": "Prolific PL2303", "067B:23A3": "Prolific PL2303GC", "04D8:00DD": "Microchip MCP2221", "04D8:000A": "Microchip CDC",
+  "1915:520F": "Nordic nRF52 (CDC)", "1915:521F": "Nordic nRF52 dongle", "1366:0105": "SEGGER J-Link CDC", "1366:1015": "SEGGER J-Link CDC", "0D28:0204": "Arm DAPLink / micro:bit",
+  "28E9:018A": "GD32 CDC", "1209:2302": "Keyboardio", "239A:8029": "Adafruit Feather nRF52840", "239A:80F4": "Adafruit QT Py RP2040",
+  "0451:16A8": "TI CC2531 (Zigbee)", "1CF1:0030": "dresden elektronik ConBee II", "10C4:8A2A": "Nabu Casa ZBT / SkyConnect",
+};
+const VENDORS = { "303A": "Espressif", "10C4": "Silicon Labs", "1A86": "QinHeng (WCH)", "0403": "FTDI", "2E8A": "Raspberry Pi", "2341": "Arduino", "2A03": "Arduino.org", "239A": "Adafruit", "1B4F": "SparkFun", "16C0": "Teensy / V-USB", "0483": "STMicroelectronics", "1366": "SEGGER J-Link", "067B": "Prolific", "04D8": "Microchip", "1915": "Nordic", "2886": "Seeed", "0D28": "Arm DAPLink", "1D50": "OpenMoko (Black Magic etc.)", "1209": "pid.codes", "2E3C": "Artery", "0451": "Texas Instruments", "1CF1": "dresden elektronik" };
+const GENERIC = /^(usb serial device|usb-serial device|seriel usb-enhed|usb seriel enhed|usb serial port|standard serial over bluetooth link|communications port|kommunikationsport|serial port|usb jtag\/serial debug unit)$/i;
+
+function analyse(p) {
+  const ids = [p.instance || "", p.parent || ""];
+  let vid = null, pid = null, serial = null;
+  for (const id of ids) {
+    const m = /VID_([0-9A-F]{4})[&+]PID_([0-9A-F]{4})/i.exec(id);
+    if (m) { vid = m[1].toUpperCase(); pid = m[2].toUpperCase(); break; }
+  }
+  const ft = /^FTDIBUS\\VID_[0-9A-F]{4}\+PID_[0-9A-F]{4}\+([^\\]+)/i.exec(p.instance || "");
+  if (ft) serial = ft[1].replace(/A$/, "");
+  else for (const id of ids) {
+    const m = /^USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}(&MI_\d+)?\\([^\\]+)$/i.exec(id);
+    if (m && !m[1] && !m[2].includes("&")) { serial = m[2]; break; }
+  }
+  const inst = (p.instance || "").toUpperCase();
+  const kind = inst.startsWith("BTHENUM") ? "bt" : (vid || inst.startsWith("USB") || inst.startsWith("FTDIBUS") ? "usb" : "sys");
+  const vp = vid ? `${vid}:${pid}` : null;
+  const chip = (vp && CHIPS[vp]) || (vid && VENDORS[vid] ? `${VENDORS[vid]} (${vp})` : null);
+  const friendly = (p.friendly || p.desc || p.port).replace(/\s*\(COM\d+\)\s*$/i, "");
+  const bus = p.bus && !GENERIC.test(p.bus.trim()) ? p.bus.trim() : null;
+  const key = serial ? `sn:${vp}:${serial}` : (vp ? `loc:${vp}:${p.location || p.port}` : `port:${p.port}`);
+  const altKey = `port:${p.port}`;
+  let resetDefault = "en";
+  if (vp === "303A:1001") resetDefault = "usbjtag";
+  else if (vid === "2341" || vid === "2A03") resetDefault = /^(0043|0001|0042|0010|0243)$/.test(pid) ? "dtr" : "en";
+  return { ...p, vid, pid, vp, serial, kind, chip, friendly, bus, key, altKey, resetDefault, num: parseInt(p.port.slice(3), 10) || 0 };
+}
+
+// ---------------------------------------------------------------- state
+const DEFAULTS = { notify: true, sound: true, autoCopy: false, autoMon: false, autoLog: false, busyInterval: 4000, baud: 115200, hotkey: "Alt+Shift+C", maxLines: 20000, showSys: false, showEv: false,
+  highlight: "error|fail|panic|guru meditation|abort|exception => red\nwarn|\\[W\\] => yellow\nconnected|\\bok\\b|ready => green", logDir: "", esptool: "", flash: {}, net: {}, nicknames: {}, bauds: {}, resets: {}, modes: {}, history: [] };
+const S = { keyBad: new Set(), keyOk: new Set(), discovered: new Map(), scanning: false, settings: { ...DEFAULTS }, ports: new Map(), busy: {}, uploaders: [], sessions: new Map(), active: null, events: [], fresh: new Map(), first: true, desktop: null, live: false, home: "", dir: "", exe: "", watcher: null, demo: false };
+
+function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } }
+
+// ---------------------------------------------------------------- small UI helpers
+let toastT;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2600); }
+let audio;
+function beep(up) {
+  if (!S.settings.sound) return;
+  try {
+    audio ||= new AudioContext();
+    const t0 = audio.currentTime;
+    (up ? [660, 990] : [700, 440]).forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.0001, t0 + i * 0.09); g.gain.exponentialRampToValueAtTime(0.12, t0 + i * 0.09 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.09 + 0.08);
+      o.start(t0 + i * 0.09); o.stop(t0 + i * 0.09 + 0.09);
+    });
+  } catch {}
+}
+function fmtTime(d = new Date(), ms = true) {
+  const p = (n, l = 2) => String(n).padStart(l, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${ms ? "." + p(d.getMilliseconds(), 3) : ""}`;
+}
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+}
+function nickOf(p) { return S.settings.nicknames[p.key] || S.settings.nicknames[p.altKey] || ""; }
+function titleOf(p) { return nickOf(p) || p.bus || p.chip || p.friendly; }
+
+async function copyText(text, viaClick) {
+  if (viaClick) { try { await navigator.clipboard.writeText(text); return true; } catch {} }
+  if (S.live) { try { await S.desktop.childProcess.exec(`<nul set /p "=${text.replace(/[^\w.:-]/g, "")}" | clip`); return true; } catch {} }
+  return false;
+}
+
+// ---------------------------------------------------------------- icon
+function drawIcon(size, tray) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d"), s = size / 256;
+  g.scale(s, s);
+  if (!tray) {
+    const gr = g.createLinearGradient(0, 0, 256, 256); gr.addColorStop(0, "#1f2630"); gr.addColorStop(1, "#0c0f13");
+    g.fillStyle = gr; g.beginPath(); g.roundRect(8, 8, 240, 240, 52); g.fill();
+  }
+  // DB9-ish connector
+  g.fillStyle = tray ? "#18c46f" : "#18c46f";
+  g.beginPath(); g.moveTo(44, 86); g.lineTo(212, 86); g.lineTo(190, 172); g.lineTo(66, 172); g.closePath(); g.fill();
+  g.fillStyle = tray ? "#0c2618" : "#0c1a12";
+  [[78, 112], [104, 112], [128, 112], [152, 112], [178, 112], [92, 146], [116, 146], [140, 146], [164, 146]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); });
+  if (!tray) { g.fillStyle = "#e7ebf0"; g.fillRect(118, 172, 20, 46); g.fillRect(96, 206, 64, 14); }
+  return c.toDataURL("image/png");
+}
+{ const l = $("logo").getContext("2d"); const img = new Image(); img.onload = () => l.drawImage(img, 0, 0, 44, 44); img.src = drawIcon(88); }
+
+// ---------------------------------------------------------------- port list rendering
+function sortPorts(list) { return list.sort((a, b) => a.num - b.num); }
+
+function renderList() {
+  const all = sortPorts([...S.ports.values()]);
+  const usb = all.filter((p) => p.kind === "usb"), sys = all.filter((p) => p.kind !== "usb");
+  $("count").textContent = S.live || S.demo ? `${usb.length} USB · ${sys.length} system` : "";
+  const u = $("usb"); u.replaceChildren(...(usb.length ? usb.map(card) : [h("div", { class: "empty", text: S.live || S.demo ? "Ingen USB-serielle enheder tilsluttet." : "…" })]));
+  $("sys").replaceChildren(...sys.map(card));
+  renderNet();
+  $("sysCount").textContent = sys.length ? `(${sys.length})` : "";
+  $("sys").hidden = !S.settings.showSys; $("bSys").textContent = S.settings.showSys ? "▾" : "▸";
+  $("events").hidden = !S.settings.showEv; $("bEv").textContent = S.settings.showEv ? "▾" : "▸";
+  const up = S.uploaders;
+  $("uploadInfo").hidden = !up.length;
+  $("uploadInfo").textContent = up.length ? `⚠ ${up.map((x) => UPLOADER_LABEL[x.tool] || x.tool).join(", ")} kører${up.some((x) => x.ports.length) ? " på " + [...new Set(up.flatMap((x) => x.ports))].join(", ") : ""} — monitorer er sat på pause.` : "";
+  updateTray();
+}
+
+function busyBadge(p) {
+  const sess = S.sessions.get(p.port);
+  let st = S.busy[p.port] || "unknown";
+  if (sess) st = "monitor";
+  const label = { ready: "READY", busy: "IN USE", monitor: sess && sess.status === "yielded" ? "MONITOR ⏸" : "MONITOR", skipped: "BT", timeout: "?", unknown: "…", missing: "—" }[st] || st.toUpperCase();
+  const tip = { ready: "Ledig", busy: "Åbnet af et andet program", monitor: "Åben i denne app", skipped: "Bluetooth-porte tjekkes ikke (ville starte en forbindelse)", timeout: "Driveren svarer ikke på åbning" }[st] || "";
+  return h("span", { class: `badge b-${st}`, title: tip, text: label });
+}
+
+function card(p) {
+  const isNew = S.fresh.has(p.port);
+  const nick = nickOf(p);
+  const name = titleOf(p);
+  const det = [nick ? p.bus || p.chip || p.friendly : (p.bus && p.chip ? p.chip : (name === p.friendly ? null : p.friendly)), p.vp, p.serial ? `SN ${p.serial}` : null, p.mfg && p.kind !== "usb" ? p.mfg : null].filter(Boolean).join(" · ");
+  const el = h("div", { class: "card" + (isNew ? " new" : ""), title: `Klik for at kopiere ${p.port}\n${p.friendly}\n${p.instance || ""}` },
+    h("span", { class: "com", text: p.port }),
+    h("span", { class: "name", text: name }),
+    h("span", { class: "tags" }, isNew && h("span", { class: "badge b-new", text: "NEW" }), busyBadge(p)),
+    h("span", { class: "det", text: det || " " }),
+    h("span", { class: "acts" },
+      h("button", { title: "Kaldenavn", text: "✎", onclick: (e) => { e.stopPropagation(); editNick(p); } }),
+      p.kind === "usb" && h("button", { title: "Flash firmware", text: "⤓", onclick: (e) => { e.stopPropagation(); openFlash(p.port); } }),
+      h("button", { title: "Seriel monitor", text: ">_", onclick: (e) => { e.stopPropagation(); openSession(p.port); } })));
+  el.addEventListener("click", async () => {
+    const ok = await copyText(p.port, true);
+    el.append(h("div", { class: "copied", text: ok ? `${p.port} kopieret` : "Kunne ikke kopiere" }));
+    setTimeout(() => el.querySelector(".copied")?.remove(), 1300);
+  });
+  el.addEventListener("contextmenu", (e) => {
+    if (!S.live) return;
+    e.preventDefault();
+    S.desktop.Menu.popup([
+      { label: `Kopiér ${p.port}`, click: () => copyText(p.port) },
+      { label: "Åbn seriel monitor…", click: () => openSession(p.port) },
+      { label: "Kaldenavn…", click: () => editNick(p) },
+      { label: "Flash firmware…", click: () => openFlash(p.port) },
+      { type: "separator" },
+      { label: "Kopiér enheds-ID", click: () => copyText(p.instance || "") },
+      { label: "Enhedshåndtering", click: () => S.desktop.childProcess.exec("start devmgmt.msc") },
+    ]).catch(() => {});
+  });
+  return el;
+}
+
+function addEvent(kind, p) {
+  S.events.unshift({ t: new Date(), kind, port: p.port, name: p.kind === "net" ? p.friendly : titleOf(p) });
+  S.events.length = Math.min(S.events.length, 200);
+  renderEvents();
+}
+function renderEvents() {
+  $("events").replaceChildren(...(S.events.length ? S.events.map((e) => h("div", {},
+    h("span", { class: "mut mono", text: fmtTime(e.t, false) }),
+    h("span", { class: e.kind === "up" ? "up" : "dn", text: e.kind === "up" ? "▲" : "▼" }),
+    h("b", { text: e.port }), h("span", { text: e.name }))) : [h("span", { class: "mut", text: "Ingen hændelser endnu." })]));
+}
+
+// ---------------------------------------------------------------- watcher messages
+function onPorts(list) {
+  const next = new Map(list.map((raw) => { const a = analyse(raw); return [a.port, a]; }));
+  if (!S.first) {
+    for (const [port, p] of next) if (!S.ports.has(port)) {
+      S.fresh.set(port, Date.now());
+      addEvent("up", p);
+      if (p.kind === "usb") {
+        beep(true);
+        if (S.settings.notify && S.live) S.desktop.notification.show({ body: `${port} tilsluttet — ${titleOf(p)}${p.vp ? " (" + p.vp + ")" : ""}` }).catch(() => {});
+        if (S.settings.autoCopy) copyText(port).then((ok) => ok && toast(`${port} kopieret`));
+        if (S.settings.autoMon && !S.sessions.has(port)) openSession(port);
+      }
+    }
+    for (const [port, p] of S.ports) if (!next.has(port)) { addEvent("down", p); S.fresh.delete(port); if (p.kind === "usb") beep(false); }
+  }
+  const wasFirst = S.first;
+  S.first = false;
+  S.ports = next;
+  renderList();
+  renderTabs();
+  if (wasFirst && S.restore?.length) { const r = S.restore; S.restore = null; r.forEach((p) => openSession(p)); }
+}
+setInterval(() => { let ch = false; for (const [k, t] of S.fresh) if (Date.now() - t > 45000) { S.fresh.delete(k); ch = true; } if (ch) renderList(); }, 5000);
+
+function onUploaders(list) {
+  S.uploaders = list.map((u) => ({ ...u, ports: [...new Set((u.cmd.match(/\bCOM\d+\b/gi) || []).map((x) => x.toUpperCase()))] }));
+  renderList();
+  for (const s of S.sessions.values()) applyYield(s);
+}
+
+function sendWatch(line) { try { S.watcher?.stdin.write(line + "\n"); } catch {} }
+function syncSkip() { sendWatch("skip " + [...S.sessions.keys()].filter((k) => /^COM\d+$/.test(k)).join(",")); }
+
+// ---------------------------------------------------------------- helper process management
+function hashStr(s) { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0).toString(16); }
+
+async function ensureHelper(force) {
+  const d = S.desktop, src = $("helper-src").textContent;
+  if (window.__PORTPILOT__?.exe) { S.exe = window.__PORTPILOT__.exe; return; } // stand-alone PortPilot.exe is its own helper
+  S.exe = `${S.dir}\\cpbhelper-${hashStr(src)}.exe`;
+  if (!force && await d.fs.exists(S.exe)) return;
+  setBanner("Bygger hjælpeprogram (første gang, ca. 5 sek)…");
+  await d.fs.mkdir(S.dir, { recursive: true });
+  const cs = `${S.dir}\\cpbhelper.cs`;
+  await d.fs.writeFile(cs, src, "utf8");
+  const win = (await d.childProcess.exec("echo %WINDIR%")).stdout.trim() || "C:\\Windows";
+  let csc = `${win}\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe`;
+  if (!(await d.fs.exists(csc))) csc = `${win}\\Microsoft.NET\\Framework\\v4.0.30319\\csc.exe`;
+  if (!(await d.fs.exists(csc))) throw new Error("Fandt ikke .NET Framework 4 csc.exe (normalt en del af Windows 10/11).");
+  const r = await d.childProcess.exec(`"${csc}" /nologo /optimize+ /target:winexe /define:STANDALONE_HELPER /r:System.Management.dll /out:"${S.exe}" "${cs}"`, { timeout: 60000 });
+  if (r.code !== 0 || !(await d.fs.exists(S.exe))) throw new Error("Kompilering fejlede:\n" + (r.stdout + r.stderr).slice(0, 1500));
+  // remove older helper builds
+  for (const e of await d.fs.readdir(S.dir).catch(() => [])) if (/^cpbhelper-[0-9a-f]+\.exe$/.test(e.name) && `${S.dir}\\${e.name}` !== S.exe) d.fs.rm(`${S.dir}\\${e.name}`).catch(() => {});
+}
+
+function lineReader(onLine) {
+  let buf = "";
+  return (chunk) => { buf += chunk; let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i).replace(/\r$/, ""); buf = buf.slice(i + 1); if (l) onLine(l); } };
+}
+
+function startWatcher() {
+  const pr = S.desktop.childProcess.spawn(S.exe, ["watch"]);
+  S.watcher = pr;
+  pr.stdout.on("data", lineReader((l) => {
+    let m; try { m = JSON.parse(l); } catch { return; }
+    if (m.t === "ports") onPorts(m.ports);
+    else if (m.t === "busy") { S.busy = m.state; renderList(); }
+    else if (m.t === "uploaders") onUploaders(m.list);
+    else if (m.t === "mdns") onMdns(m.list);
+    else if (m.t === "error" || m.t === "fatal") console.warn("helper:", m.msg);
+  }));
+  pr.stderr.on("data", (d) => console.warn("helper stderr:", d));
+  pr.on("error", (e) => setBanner("Kunne ikke starte hjælpeprogrammet: " + e.message, true));
+  pr.on("exit", () => { if (S.watcher === pr) { S.watcher = null; setTimeout(() => S.live && startWatcher(), 2000); } });
+  setTimeout(() => { sendWatch("busy " + S.settings.busyInterval); syncSkip(); scanNet(); }, 300);
+}
+
+// ---------------------------------------------------------------- settings persistence
+let saveT;
+function saveSettings() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { if (S.live) S.desktop.fs.writeFile(`${S.dir}\\settings.json`, JSON.stringify(S.settings, null, 2), "utf8").catch((e) => toast("Kunne ikke gemme: " + e.message)); }, 400);
+}
+async function loadSettings() {
+  let raw = await S.desktop.fs.readFile(`${S.dir}\\settings.json`, "utf8").catch(() => null);
+  if (raw === null) raw = await S.desktop.fs.readFile(`${S.home}\\AppData\\Local\\ComPortBuddyX\\settings.json`, "utf8").catch(() => null); // from the earlier "ComPort Buddy X" build
+  try { if (raw) S.settings = { ...DEFAULTS, ...JSON.parse(raw) }; } catch {}
+  if (/\\ComPortBuddy$/.test(S.settings.logDir || "")) S.settings.logDir = "";
+  if (!S.settings.logDir) S.settings.logDir = `${S.home}\\Documents\\PortPilot`;
+}
+
+// ---------------------------------------------------------------- nickname dialog
+let nickTarget = null;
+function editNick(p) {
+  nickTarget = p;
+  $("nickTitle").textContent = `Kaldenavn for ${p.port}`;
+  $("nickIn").value = nickOf(p);
+  $("nickHint").textContent = p.serial ? `Enheden har serienummer ${p.serial} — navnet følger boardet på tværs af USB-porte.` : "Enheden har intet unikt serienummer — navnet gemmes for denne USB-port/placering.";
+  $("nickModal").hidden = false; $("nickIn").focus();
+}
+$("nickForm").addEventListener("submit", (e) => { e.preventDefault(); const v = $("nickIn").value.trim(); if (nickTarget) { if (v) S.settings.nicknames[nickTarget.key] = v; else delete S.settings.nicknames[nickTarget.key]; delete S.settings.nicknames[nickTarget.altKey]; } $("nickModal").hidden = true; saveSettings(); renderList(); renderTabs(); });
+$("nickClear").onclick = () => { $("nickIn").value = ""; $("nickForm").requestSubmit(); };
+$("nickCancel").onclick = () => ($("nickModal").hidden = true);
+
+// ---------------------------------------------------------------- serial sessions
+const ANSI_COLORS = ["#555", "#e05561", "#34c25f", "#d8b02c", "#4c8df6", "#c066d9", "#2fb8c4", "#ccc", "#888", "#ff6b74", "#5be37f", "#ffd84a", "#74a8ff", "#e08af0", "#5fe0ea", "#fff"];
+function ansiToNodes(text, mode) {
+  if (mode === "raw") return [document.createTextNode(text.replace(/\x1b/g, "␛"))];
+  const clean = text.replace(/\x1b\[[0-9;?]*[A-La-ln-z]/g, "").replace(/\x1b\][^\x07]*\x07/g, "");
+  if (mode === "strip") return [document.createTextNode(clean.replace(/\x1b\[[0-9;]*m/g, ""))];
+  const out = []; let fg = null, bold = false, last = 0;
+  const re = /\x1b\[([0-9;]*)m/g; let m;
+  const push = (s) => { if (!s) return; if (!fg && !bold) out.push(document.createTextNode(s)); else { const sp = document.createElement("span"); sp.textContent = s; if (fg) sp.style.color = fg; if (bold) sp.style.fontWeight = "700"; out.push(sp); } };
+  while ((m = re.exec(clean))) {
+    push(clean.slice(last, m.index)); last = re.lastIndex;
+    for (const c of (m[1] || "0").split(";").map(Number)) {
+      if (c === 0) { fg = null; bold = false; } else if (c === 1) bold = true; else if (c === 22) bold = false;
+      else if (c >= 30 && c <= 37) fg = ANSI_COLORS[c - 30]; else if (c >= 90 && c <= 97) fg = ANSI_COLORS[c - 82]; else if (c === 39) fg = null;
+    }
+  }
+  push(clean.slice(last));
+  return out;
+}
+function plainOf(text) { return text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\x1b\][^\x07]*\x07/g, ""); }
+
+function hlRules() {
+  return S.settings.highlight.split("\n").map((l) => { const m = /^(.*?)\s*=>\s*(red|yellow|green|blue)\s*$/.exec(l.trim()); if (!m || !m[1]) return null; try { return { re: new RegExp(m[1], "i"), c: m[2] }; } catch { return null; } }).filter(Boolean);
+}
+let HL = hlRules();
+
+function newSession(port) {
+  const p = S.ports.get(port);
+  const key = p?.key || `port:${port}`;
+  return {
+    kind: "serial", label: port, port, key, baud: S.settings.bauds[key] || S.settings.baud, mode: S.settings.modes[key] || "yield",
+    reset: S.settings.resets[key] || p?.resetDefault || "en",
+    status: "starting", lines: [], chunks: [], partial: "", pendingEl: null, rx: 0, tx: 0, dtr: false, rts: false,
+    ts: true, hex: false, plot: false, paused: false, filter: "", rec: null, recBuf: [], yieldWhy: null, decoder: new TextDecoder("utf-8"),
+    series: new Map(), queue: [], proc: null, histIdx: -1,
+  };
+}
+
+function openSession(port) {
+  let s = S.sessions.get(port);
+  if (!s) {
+    s = newSession(port);
+    S.sessions.set(port, s);
+    if (S.live) startSerial(s);
+    sysLine(s, `Monitor åbnet på ${port} @ ${s.baud} baud — DTR/RTS holdes lave, så boardet ikke resettes.`);
+    if (S.settings.autoLog) toggleRec(s);
+    syncSkip(); saveOpen();
+  }
+  showSession(port);
+}
+
+function showSession(port) {
+  S.active = port;
+  const main = $("main");
+  if (main.classList.contains("nomon") && S.live) {
+    S.desktop.window.getBounds().then((b) => { if (b.width < 900) S.desktop.window.place({ pin: "top_left", width: 1120, height: Math.max(b.height, 700) }).catch(() => {}); }).catch(() => {});
+  }
+  main.classList.remove("nomon", "showlist");
+  renderTabs(); renderMon(true); renderList();
+}
+
+function closeSession(port) {
+  const s = S.sessions.get(port); if (!s) return;
+  flushRec(s);
+  try { s.proc?.stdin.write("QUIT\n"); s.proc?.stdin.end(); } catch {}
+  setTimeout(() => s.proc?.kill().catch(() => {}), 800);
+  S.sessions.delete(port);
+  if (S.active === port) S.active = [...S.sessions.keys()][0] || null;
+  if (!S.active) $("main").classList.add("nomon");
+  syncSkip(); saveOpen(); renderTabs(); renderMon(true); renderList();
+}
+function saveOpen() { ls("cpbx.open", JSON.stringify([...S.sessions.keys()].filter((k) => /^COM\d+$/.test(k)))); }
+
+function startSerial(s) {
+  const d = S.desktop;
+  const pr = s.kind === "serial" ? d.childProcess.spawn(S.exe, ["serial", s.port, String(s.baud)])
+    : s.kind === "tcp" ? d.childProcess.spawn(S.exe, ["tcp", s.host, String(s.netPort)])
+    : d.childProcess.spawn(S.py.cmd, [...S.py.pre, "-u", S.apiScript, s.host, String(s.netPort), s.apiKey || ""]);
+  s.proc = pr;
+  pr.stdout.on("data", lineReader((l) => {
+    const t = l[0], rest = l.slice(2);
+    if (t === "D") onData(s, rest);
+    else if (t === "S") onStatus(s, rest);
+    else if (t === "E") { sysLine(s, "⚠ " + rest); if (s.kind === "api" && /nøgle|kryptering/i.test(rest)) { S.keyBad.add(s.port); S.keyOk.delete(s.port); renderNet(); } }
+    else if (t === "M") sysLine(s, rest);
+  }));
+  pr.on("error", (e) => sysLine(s, "Hjælper-fejl: " + e.message));
+  pr.on("exit", () => { if (S.sessions.get(s.port) === s && s.proc === pr && s.status !== "missing") { s.status = "stopped"; sysLine(s, "Hjælperen stoppede — genstarter…"); s.proc = null; setTimeout(() => S.sessions.get(s.port) === s && startSerial(s), 1500); renderTabs(); renderStatus(); } });
+  setTimeout(() => applyYield(s), 100);
+}
+function cmd(s, line) { try { s.proc?.stdin.write(line + "\n"); } catch {} }
+
+function onStatus(s, st) {
+  const word = st.split(" ")[0];
+  if (word === "open" && s.kind === "api") { S.keyBad.delete(s.port); if (s.apiKey) S.keyOk.add(s.port); renderNet(); }
+  if (word === "missing") { s.status = "missing"; sysLine(s, "Python-pakken aioesphomeapi mangler — klik ✎ på enheden for at installere den."); S.py = null; }
+  else if (["open", "waiting", "lost", "yielded", "closed"].includes(word)) {
+    const prev = s.status; s.status = word;
+    if (word === "open" && prev !== "open") sysLine(s, prev === "yielded" ? "▶ Genoptaget" : s.kind === "serial" ? `▶ Forbundet @ ${s.baud}` : `▶ Forbundet til ${s.host}:${s.netPort}`);
+    if (word === "lost") sysLine(s, s.kind === "serial" ? "✖ Port forsvandt — venter på at den kommer igen…" : "✖ Forbindelsen røg — forbinder igen…");
+    if (word === "yielded") sysLine(s, `⏸ Port frigivet${s.yieldWhy ? " (" + s.yieldWhy + ")" : ""}`);
+  } else if (word === "reset") sysLine(s, "⟳ " + st);
+  renderTabs(); renderStatus(); renderList();
+}
+
+// yield logic: uploader always wins; "yield" mode also releases on window blur
+let focused = document.hasFocus();
+function applyYield(s) {
+  if (!s.proc || s.kind !== "serial") return;
+  const up = S.uploaders.find((u) => !u.ports.length || u.ports.includes(s.port));
+  let why = null;
+  if (s.flashing) why = "flasher";
+  else if (up) why = `${UPLOADER_LABEL[up.tool] || up.tool} kører`;
+  else if (s.mode === "yield" && !focused) why = "vinduet mistede fokus";
+  if (why) { if (s.status !== "yielded" || s.yieldWhy !== why) { s.yieldWhy = why; cmd(s, "CLOSE"); renderStatus(); } }
+  else if (s.status === "yielded" || s.status === "starting") {
+    s.yieldWhy = null;
+    // after flashing, give the board a moment to re-enumerate before grabbing the port again
+    const delay = s.lastUploader ? 1500 : 0;
+    setTimeout(() => { if (!s.yieldWhy) cmd(s, "OPEN"); }, delay);
+  }
+  s.lastUploader = !!up;
+}
+window.addEventListener("blur", () => { focused = false; for (const s of S.sessions.values()) applyYield(s); });
+window.addEventListener("focus", () => { focused = true; for (const s of S.sessions.values()) applyYield(s); });
+
+function b64ToBytes(b) { const bin = atob(b); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; }
+function bytesToB64(a) { let s = ""; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+
+function onData(s, b64) {
+  const bytes = b64ToBytes(b64);
+  ingest(s, bytes);
+}
+function ingest(s, bytes) {
+  s.rx += bytes.length;
+  const now = new Date();
+  s.chunks.push({ t: now, b: bytes }); if (s.chunks.length > 4000) s.chunks.splice(0, s.chunks.length - 3000);
+  const text = s.partial + s.decoder.decode(bytes, { stream: true });
+  const parts = text.split("\n");
+  s.partial = parts.pop();
+  for (const raw of parts) addLine(s, { t: now, x: raw.replace(/\r$/, "").replace(/\r/g, ""), k: "rx" });
+  schedule();
+}
+function addLine(s, ln) {
+  s.lines.push(ln);
+  if (s.lines.length > S.settings.maxLines) s.lines.splice(0, s.lines.length - S.settings.maxLines);
+  if (ln.k === "rx") { plotParse(s, ln); if (s.rec) s.recBuf.push(`${fmtTime(ln.t)}  ${plainOf(ln.x)}`); }
+  if (s.port === S.active) s.queue.push(ln);
+}
+function sysLine(s, text) { addLine(s, { t: new Date(), x: text, k: "sys" }); if (s.rec) s.recBuf.push(`${fmtTime()}  ## ${text}`); schedule(); }
+
+// batched rendering
+let raf = 0;
+function schedule() { if (!raf) raf = requestAnimationFrame(flush); }
+const term = $("term");
+function flush() {
+  raf = 0;
+  const s = S.sessions.get(S.active);
+  if (!s) return;
+  if (s.hex) { if (s.queue.length) { s.queue = []; renderMon(true); } renderStatus(); return; }
+  const frag = document.createDocumentFragment();
+  const re = filterRe(s);
+  for (const ln of s.queue) { const el = lineEl(s, ln, re); if (el) frag.append(el); }
+  s.queue = [];
+  s.pendingEl?.remove(); s.pendingEl = null;
+  term.append(frag);
+  if (s.partial && !re) { s.pendingEl = lineEl(s, { t: new Date(), x: s.partial, k: "rx" }, null); term.append(s.pendingEl); }
+  const extra = term.childElementCount - 6000; for (let i = 0; i < extra; i++) term.firstChild.remove();
+  if (!s.paused) term.scrollTop = term.scrollHeight;
+  renderStatus();
+  if (s.plot) drawPlot();
+}
+function filterRe(s) { if (!s.filter) return null; try { return new RegExp(s.filter, "i"); } catch { return null; } }
+function lineEl(s, ln, re) {
+  const plain = ln.k === "rx" ? plainOf(ln.x) : ln.x;
+  if (re && !re.test(plain)) return null;
+  const d = document.createElement("div"); d.className = "ln";
+  if (s.ts) d.append(h("span", { class: "ts", text: fmtTime(ln.t) }));
+  if (ln.k === "sys") { d.append(h("span", { class: "sys", text: ln.x })); return d; }
+  if (ln.k === "tx") { d.append(h("span", { class: "tx", text: "→ " + ln.x })); return d; }
+  for (const r of HL) if (r.re.test(plain)) { d.classList.add("hl-" + r.c); break; }
+  if (re) { // mark matches on plain text
+    let last = 0; const g = new RegExp(re.source, "gi"); let m;
+    while ((m = g.exec(plain)) && m[0]) { d.append(plain.slice(last, m.index), h("mark", { text: m[0] })); last = g.lastIndex; }
+    d.append(plain.slice(last));
+  } else d.append(...ansiToNodes(ln.x, $("ansi").value));
+  return d;
+}
+
+function hexDump(s) {
+  const frag = document.createDocumentFragment();
+  for (const c of s.chunks.slice(-1500)) {
+    for (let o = 0; o < c.b.length; o += 16) {
+      const sl = c.b.subarray(o, o + 16);
+      const hex = [...sl].map((x) => x.toString(16).padStart(2, "0")).join(" ").padEnd(48);
+      const asc = [...sl].map((x) => (x >= 32 && x < 127 ? String.fromCharCode(x) : "·")).join("");
+      const d = document.createElement("div"); d.className = "ln";
+      if (s.ts) d.append(h("span", { class: "ts", text: fmtTime(c.t) }));
+      d.append(`${hex}  ${asc}`);
+      frag.append(d);
+    }
+  }
+  return frag;
+}
+
+function renderMon(full) {
+  const s = S.sessions.get(S.active);
+  if (!s) { term.replaceChildren(); renderStatus(); return; }
+  $("baud").value = String(s.baud);
+  $("bMode").textContent = s.mode === "yield" ? "⚡ Frigiv ved fokus-tab" : "📌 Hold åben";
+  $("bMode").classList.toggle("on", s.mode === "keep");
+  $("bTs").classList.toggle("on", s.ts); $("bHex").classList.toggle("on", s.hex); $("bPlot").classList.toggle("on", s.plot);
+  $("bPause").classList.toggle("on", s.paused); $("bPause").textContent = s.paused ? "▶" : "⏸";
+  $("bRec").classList.toggle("on", !!s.rec); $("bRec").textContent = s.rec ? "● Optager" : "● Log";
+  $("bDtr").classList.toggle("on", s.dtr); $("bRts").classList.toggle("on", s.rts);
+  $("resetMode").value = s.reset; $("filter").value = s.filter;
+  $("plotWrap").hidden = !s.plot;
+  const ser = s.kind === "serial";
+  for (const id of ["baud", "bMode", "bDtr", "bRts", "resetMode", "bReset", "bFlashT"]) $(id).disabled = !ser;
+  $("sendIn").disabled = s.kind === "api";
+  $("sendIn").placeholder = s.kind === "api" ? "ESPHome-API'et er kun til læsning af logs" : "Send … (↑/↓ historik, \\n \\r \\xNN understøttes)";
+  if (full) {
+    s.queue = []; s.pendingEl = null;
+    if (s.hex) term.replaceChildren(hexDump(s));
+    else { const re = filterRe(s); const frag = document.createDocumentFragment(); for (const ln of s.lines.slice(-6000)) { const el = lineEl(s, ln, re); if (el) frag.append(el); } term.replaceChildren(frag); }
+    if (!s.paused) term.scrollTop = term.scrollHeight;
+  }
+  if (s.plot) drawPlot();
+  renderStatus();
+}
+
+function renderTabs() {
+  const tabs = [...S.sessions.values()].map((s) => {
+    const p = S.ports.get(s.port), ser = s.kind === "serial";
+    const sub = ser ? (p ? titleOf(p).slice(0, 22) : "frakoblet") : `${s.kind === "api" ? "ESPHome" : "TCP"} ${s.host}`;
+    return h("div", { class: "tab" + (s.port === S.active ? " act" : ""), title: ser ? (p ? titleOf(p) : "Port ikke tilsluttet") : `${s.host}:${s.netPort}`, onclick: () => { S.active = s.port; renderTabs(); renderMon(true); } },
+      h("span", { class: "dot " + s.status }), h("b", { text: ser ? s.port : s.label }), h("span", { class: "mut", text: sub }),
+      h("button", { title: "Luk monitor", text: "✕", onclick: (e) => { e.stopPropagation(); closeSession(s.port); } }));
+  });
+  $("tabs").replaceChildren(...tabs);
+  $("bBack").hidden = !S.sessions.size;
+}
+
+function renderStatus() {
+  const s = S.sessions.get(S.active);
+  if (!s) { $("status").replaceChildren(); return; }
+  const stTxt = { open: "Streamer", missing: "Python-pakke mangler", waiting: s.kind === "serial" ? "Venter på port…" : "Forbinder…", lost: "Port væk — venter", yielded: "Frigivet" + (s.yieldWhy ? `: ${s.yieldWhy}` : ""), starting: "Starter…", closed: "Lukket", stopped: "Stoppet" }[s.status] || s.status;
+  const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : n > 1024 ? (n / 1024).toFixed(1) + " kB" : n + " B");
+  $("status").replaceChildren(...[h("span", {}, h("b", { text: stTxt })), h("span", { text: `RX ${kb(s.rx)}` }), h("span", { text: `TX ${kb(s.tx)}` }), h("span", { text: `${s.lines.length} linjer` }), s.rec && h("span", { class: "mono", text: "● " + s.rec.split("\\").pop() })].filter(Boolean));
+}
+
+// toolbar
+$("baud").replaceChildren(...BAUDS.map((b) => h("option", { value: b, text: b })));
+$("sBaud").replaceChildren(...BAUDS.map((b) => h("option", { value: b, text: b })));
+const act = () => S.sessions.get(S.active);
+$("baud").onchange = () => { const s = act(); if (!s) return; s.baud = +$("baud").value; S.settings.bauds[s.key] = s.baud; saveSettings(); cmd(s, "BAUD " + s.baud); sysLine(s, `Baudrate → ${s.baud}`); s.decoder = new TextDecoder("utf-8"); };
+$("bMode").onclick = () => { const s = act(); if (!s) return; s.mode = s.mode === "yield" ? "keep" : "yield"; S.settings.modes[s.key] = s.mode; saveSettings(); sysLine(s, s.mode === "keep" ? "📌 Hold åben: streamer i baggrunden, frigiver kun når en uploader starter." : "⚡ Frigiv ved fokus-tab: porten frigives når du klikker væk."); applyYield(s); renderMon(); };
+$("bTs").onclick = () => { const s = act(); if (s) { s.ts = !s.ts; renderMon(true); } };
+$("ansi").onchange = () => renderMon(true);
+$("bHex").onclick = () => { const s = act(); if (s) { s.hex = !s.hex; renderMon(true); } };
+$("bPlot").onclick = () => { const s = act(); if (s) { s.plot = !s.plot; renderMon(); } };
+$("bPause").onclick = () => { const s = act(); if (s) { s.paused = !s.paused; renderMon(); if (!s.paused) term.scrollTop = term.scrollHeight; } };
+$("bClear").onclick = () => { const s = act(); if (s) { s.lines = []; s.chunks = []; s.series.clear(); s.rx = s.tx = 0; renderMon(true); } };
+let filtT; $("filter").oninput = () => { clearTimeout(filtT); filtT = setTimeout(() => { const s = act(); if (s) { s.filter = $("filter").value; renderMon(true); } }, 200); };
+$("bDtr").onclick = () => { const s = act(); if (s) { s.dtr = !s.dtr; cmd(s, "DTR " + (s.dtr ? 1 : 0)); renderMon(); } };
+$("bRts").onclick = () => { const s = act(); if (s) { s.rts = !s.rts; cmd(s, "RTS " + (s.rts ? 1 : 0)); renderMon(); } };
+$("resetMode").onchange = () => { const s = act(); if (s) { s.reset = $("resetMode").value; S.settings.resets[s.key] = s.reset; saveSettings(); } };
+$("bReset").onclick = () => { const s = act(); if (s) { cmd(s, "RESET " + s.reset); if (!S.live) sysLine(s, "⟳ reset " + s.reset); } };
+term.addEventListener("scroll", () => { const s = act(); if (!s) return; const atBottom = term.scrollHeight - term.scrollTop - term.clientHeight < 30; if (s.paused === atBottom) { s.paused = !atBottom; $("bPause").classList.toggle("on", s.paused); $("bPause").textContent = s.paused ? "▶" : "⏸"; } });
+
+// send
+function unescape(str) { return str.replace(/\\(x[0-9a-fA-F]{2}|n|r|t|\\)/g, (_, c) => c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c === "\\" ? "\\" : String.fromCharCode(parseInt(c.slice(1), 16))); }
+$("sendForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const s = act(); if (!s) return;
+  const raw = $("sendIn").value;
+  const eol = { "\\n": "\n", "\\r\\n": "\r\n", "\\r": "\r", "": "" }[$("eol").value];
+  const text = unescape(raw) + eol;
+  const bytes = new Uint8Array([...text].map((c) => c.charCodeAt(0) & 0xff));
+  const enc = /[^\x00-\xff]/.test(text) ? new TextEncoder().encode(text) : bytes;
+  cmd(s, "W " + bytesToB64(enc)); s.tx += enc.length;
+  addLine(s, { t: new Date(), x: raw, k: "tx" }); schedule();
+  if (raw && S.settings.history[0] !== raw) { S.settings.history.unshift(raw); S.settings.history.length = Math.min(S.settings.history.length, 50); saveSettings(); }
+  s.histIdx = -1; $("sendIn").value = "";
+});
+$("sendIn").addEventListener("keydown", (e) => {
+  const s = act(); if (!s) return; const hist = S.settings.history;
+  if (e.key === "ArrowUp" && hist.length) { s.histIdx = Math.min(s.histIdx + 1, hist.length - 1); $("sendIn").value = hist[s.histIdx]; e.preventDefault(); }
+  if (e.key === "ArrowDown") { s.histIdx = Math.max(s.histIdx - 1, -1); $("sendIn").value = s.histIdx < 0 ? "" : hist[s.histIdx]; e.preventDefault(); }
+});
+
+// logging
+function logName(s) {
+  const clean = (x) => (x || "").replace(/[^\w æøåÆØÅ.-]/g, "").trim().replace(/\s+/g, "_");
+  if (s.kind !== "serial") return `${S.settings.logDir}\\${clean(s.label) || "net"}_${stamp()}.log`;
+  const p = S.ports.get(s.port); const n = clean(p ? nickOf(p) : "");
+  return `${S.settings.logDir}\\${s.port}${n ? "_" + n : ""}_${stamp()}.log`;
+}
+async function toggleRec(s) {
+  if (!S.live) { toast("Logning virker i den installerede app."); return; }
+  if (s.rec) { flushRec(s); sysLine(s, "■ Log stoppet: " + s.rec); s.rec = null; renderMon(); return; }
+  try { await S.desktop.fs.mkdir(S.settings.logDir, { recursive: true }); s.rec = logName(s); s.recBuf = [`# PortPilot log ${s.port} @ ${s.baud} — ${new Date().toLocaleString("da-DK")}`]; flushRec(s); sysLine(s, "● Optager til " + s.rec); }
+  catch (e) { toast("Kunne ikke starte log: " + e.message); }
+  renderMon();
+}
+function flushRec(s) { if (!s.rec || !s.recBuf.length) return; const data = s.recBuf.join("\r\n") + "\r\n"; s.recBuf = []; S.desktop.fs.appendFile(s.rec, data, "utf8").catch(() => {}); }
+setInterval(() => { for (const s of S.sessions.values()) flushRec(s); }, 1000);
+$("bRec").onclick = () => { const s = act(); if (s) toggleRec(s); };
+$("bSave").onclick = async () => {
+  const s = act(); if (!s) return;
+  const text = s.lines.map((l) => `${fmtTime(l.t)}  ${l.k === "tx" ? "→ " : l.k === "sys" ? "## " : ""}${l.k === "rx" ? plainOf(l.x) : l.x}`).join("\r\n");
+  if (!S.live) { await copyText(text, true); toast("Buffer kopieret (gem virker i den installerede app)"); return; }
+  try { await S.desktop.fs.mkdir(S.settings.logDir, { recursive: true }); const f = logName(s).replace(/\.log$/, "_buffer.log"); await S.desktop.fs.writeFile(f, text, "utf8"); S.desktop.shell.showItemInFolder(f).catch(() => {}); toast("Gemt: " + f.split("\\").pop()); }
+  catch (e) { toast("Kunne ikke gemme: " + e.message); }
+};
+
+// ---------------------------------------------------------------- plotter
+const PLOT_COLORS = ["#3ee08f", "#5aa2ff", "#ffb547", "#ff6b6b", "#c066d9", "#2fb8c4", "#e7ebf0", "#d8b02c"];
+function plotParse(s, ln) {
+  const t = plainOf(ln.x);
+  const vals = [];
+  let m = /'([^']+)': Sending state (-?\d+(?:\.\d+)?)/.exec(t); // ESPHome
+  if (m) vals.push([m[1], +m[2]]);
+  else if (!/^\s*\[[A-Z]\]\[[^\]]+\]/.test(t) && !/^\s*[IWEDV] \(\d+\) /.test(t)) { // skip other ESPHome / ESP-IDF log lines
+    const re = /(?:^|[\s,;{])([A-Za-z_][\w.()°%/-]{0,30})\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\w.:])/g;
+    while ((m = re.exec(t))) vals.push([m[1].trim(), +m[2]]);
+    if (!vals.length && /^[\s,;\t]*-?\d+(\.\d+)?([\s,;\t]+-?\d+(\.\d+)?)*[\s,;\t]*$/.test(t)) t.trim().split(/[\s,;\t]+/).forEach((v, i) => vals.push([`v${i + 1}`, +v]));
+  }
+  for (const [name, v] of vals) {
+    if (!isFinite(v)) continue;
+    let ser = s.series.get(name);
+    if (!ser) { if (s.series.size >= 8) continue; ser = []; s.series.set(name, ser); }
+    ser.push(v); if (ser.length > 600) ser.shift();
+  }
+}
+function drawPlot() {
+  const s = act(); const cv = $("plot"); if (!s || !s.plot) return;
+  const w = cv.clientWidth, hgt = cv.clientHeight, dpr = devicePixelRatio || 1;
+  if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = hgt * dpr; }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hgt);
+  const all = [...s.series.values()].flat();
+  const leg = $("plotLegend");
+  if (!all.length) { leg.replaceChildren(h("span", { class: "mut", text: "Ingen tal fundet endnu — plotteren læser 'navn: 12.3', 'a=1 b=2', rene tal pr. linje og ESPHome 'Sending state'." })); return; }
+  let lo = Math.min(...all), hi = Math.max(...all); if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const y = (v) => hgt - 18 - ((v - lo) / (hi - lo)) * (hgt - 40);
+  g.strokeStyle = getComputedStyle(document.body).getPropertyValue("--line"); g.lineWidth = 1; g.fillStyle = getComputedStyle(document.body).getPropertyValue("--mut"); g.font = "11px Consolas, monospace";
+  for (let i = 0; i <= 3; i++) { const v = lo + ((hi - lo) * i) / 3, yy = y(v); g.beginPath(); g.moveTo(44, yy); g.lineTo(w - 6, yy); g.stroke(); g.fillText(Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2), 4, yy + 4); }
+  let i = 0; const legKids = []; const N = Math.max(60, ...[...s.series.values()].map((x) => x.length)) - 1;
+  for (const [name, ser] of s.series) {
+    const col = PLOT_COLORS[i++ % PLOT_COLORS.length];
+    g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
+    ser.forEach((v, k) => { const x = 44 + ((w - 50) * k) / N; k ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+    g.stroke();
+    legKids.push(h("span", { style: `color:${col}`, text: `■ ${name}: ${ser[ser.length - 1]}` }));
+  }
+  leg.replaceChildren(...legKids);
+}
+const plotRo = new ResizeObserver(() => drawPlot()); plotRo.observe($("plotWrap"));
+
+// ---------------------------------------------------------------- header buttons & settings
+function syncHeader() {
+  $("bNotify").classList.toggle("on", S.settings.notify); $("bNotify").textContent = S.settings.notify ? "🔔" : "🔕";
+  $("bSound").classList.toggle("on", S.settings.sound); $("bSound").textContent = S.settings.sound ? "🔊" : "🔈";
+  const w = ls("cpbx.widget") === "1";
+  $("bTop").classList.toggle("on", w);
+  $("bMin").hidden = $("bClose").hidden = !(w && S.live);
+}
+$("bMin").onclick = () => S.desktop?.window.hide().catch(() => {});
+$("bClose").onclick = () => window.close();
+$("bNotify").onclick = async () => { S.settings.notify = !S.settings.notify; if (S.settings.notify && S.live) await S.desktop.permissions.request(["notifications"]).catch(() => {}); syncHeader(); saveSettings(); updateTray(); };
+$("bSound").onclick = () => { S.settings.sound = !S.settings.sound; syncHeader(); saveSettings(); beep(true); };
+$("bSys").onclick = () => { S.settings.showSys = !S.settings.showSys; saveSettings(); renderList(); };
+$("bEv").onclick = () => { S.settings.showEv = !S.settings.showEv; saveSettings(); renderList(); renderEvents(); };
+$("bEvClr").onclick = () => { S.events = []; renderEvents(); };
+$("bBack").onclick = () => $("main").classList.toggle("showlist");
+$("bTop").onclick = async () => {
+  if (!S.live) { toast("Widget-tilstand virker i den installerede app."); return; }
+  const st = await S.desktop.permissions.request(["overlay"]).catch(() => ({}));
+  if (st.overlay !== "granted") { toast("Kræver tilladelsen 'overlay'."); return; }
+  ls("cpbx.widget", ls("cpbx.widget") === "1" ? "0" : "1");
+  for (const s of S.sessions.values()) flushRec(s);
+  applyWindow().then(syncHeader).catch((e) => toast("Kunne ikke skifte: " + e.message)); // in Claude the page reloads; open monitors are restored
+};
+function winOpts() { return ls("cpbx.widget") === "1" ? { frame: false, alwaysOnTop: true, minWidth: 300, minHeight: 180 } : { minWidth: 320, minHeight: 240 }; }
+async function applyWindow() { return S.desktop.window.setOptions(winOpts()); }
+
+$("bSet").onclick = () => {
+  const st = S.settings;
+  $("sNotify").checked = st.notify; $("sSound").checked = st.sound; $("sAutoCopy").checked = st.autoCopy; $("sAutoMon").checked = st.autoMon; $("sAutoLog").checked = st.autoLog;
+  $("sBusy").value = String(st.busyInterval); $("sBaud").value = String(st.baud); $("sHotkey").value = st.hotkey; $("sMax").value = st.maxLines; $("sHl").value = st.highlight; $("sLogDir").value = st.logDir; $("sEsptool").value = st.esptool || "";
+  $("sInfo").textContent = S.live ? `Data: ${S.dir}${window.__PORTPILOT__?.version ? " · PortPilot " + window.__PORTPILOT__.version : ""}` : "Kører som forhåndsvisning — installér appen for at bruge den med rigtige porte.";
+  $("setModal").hidden = false;
+};
+$("sCancel").onclick = () => ($("setModal").hidden = true);
+$("sSave").onclick = () => {
+  const st = S.settings, oldKey = st.hotkey;
+  st.notify = $("sNotify").checked; st.sound = $("sSound").checked; st.autoCopy = $("sAutoCopy").checked; st.autoMon = $("sAutoMon").checked; st.autoLog = $("sAutoLog").checked;
+  st.busyInterval = +$("sBusy").value; st.baud = +$("sBaud").value; st.hotkey = $("sHotkey").value.trim(); st.maxLines = Math.max(1000, +$("sMax").value || 20000); st.highlight = $("sHl").value; st.logDir = $("sLogDir").value.trim() || st.logDir; if ((st.esptool || "") !== $("sEsptool").value.trim()) { st.esptool = $("sEsptool").value.trim(); S.esptool = null; }
+  HL = hlRules(); sendWatch("busy " + st.busyInterval); saveSettings(); syncHeader(); renderMon(true);
+  if (S.live && oldKey !== st.hotkey) registerHotkey(oldKey);
+  $("setModal").hidden = true;
+};
+$("sOpenJson").onclick = () => S.live && S.desktop.shell.openPath(`${S.dir}\\settings.json`).catch((e) => toast(e.message));
+$("sOpenLogs").onclick = async () => { if (!S.live) return; await S.desktop.fs.mkdir(S.settings.logDir, { recursive: true }).catch(() => {}); S.desktop.shell.openPath(S.settings.logDir).catch((e) => toast(e.message)); };
+$("sDevMgr").onclick = () => S.live && S.desktop.childProcess.exec("start devmgmt.msc");
+$("sPerm").onclick = () => S.live && S.desktop.permissions.manage().catch(() => {});
+$("sRebuild").onclick = async () => { if (!S.live) return; try { S.watcher?.kill(); await ensureHelper(true); toast("Hjælper genbygget"); } catch (e) { toast(e.message); } };
+
+// ---------------------------------------------------------------- flashing (esptool)
+const F = { port: null, file: null, path: null, proc: null, running: false };
+const q = (x) => (/[\s&()^]/.test(x) ? `"${x}"` : x);
+
+async function findEsptool() {
+  if (S.esptool) return S.esptool;
+  const d = S.desktop, ex = (c) => d.childProcess.exec(c, { timeout: 20000 }).catch(() => ({ code: 1, stdout: "" }));
+  const tries = [];
+  const own = (S.settings.esptool || "").trim();
+  if (own) tries.push(own.toLowerCase().endsWith(".py") ? { cmd: "python", pre: [own], label: own } : { cmd: own, pre: [], label: own });
+  const w = await ex("where esptool.exe esptool 2>nul");
+  for (const l of w.stdout.split(/\r?\n/).map((x) => x.trim()).filter((x) => /\.exe$/i.test(x))) tries.push({ cmd: l, pre: [], label: l });
+  const ard = `${S.home}\\AppData\\Local\\Arduino15\\packages\\esp32\\tools\\esptool_py`;
+  for (const v of (await d.fs.readdir(ard).catch(() => [])).filter((e) => e.isDirectory).map((e) => e.name).sort().reverse())
+    tries.push({ cmd: `${ard}\\${v}\\esptool.exe`, pre: [], label: `Arduino IDE (esptool ${v})` });
+  const pio = `${S.home}\\.platformio`;
+  tries.push({ cmd: `${pio}\\penv\\Scripts\\python.exe`, pre: [`${pio}\\packages\\tool-esptoolpy\\esptool.py`], label: "PlatformIO" });
+  tries.push({ cmd: "py", pre: ["-m", "esptool"], label: "Python (py -m esptool)" }, { cmd: "python", pre: ["-m", "esptool"], label: "Python (python -m esptool)" });
+  for (const t of tries) {
+    if (/[\\/]/.test(t.cmd) && !(await d.fs.exists(t.cmd))) continue;
+    if (t.pre[0] && /[\\/]/.test(t.pre[0]) && !(await d.fs.exists(t.pre[0]))) continue;
+    const r = await ex([t.cmd, ...t.pre, "version"].map(q).join(" "));
+    const m = /esptool(?:\.py)?\s+v?(\d+)\.(\d+)/i.exec(r.stdout + (r.stderr || ""));
+    if (m) { S.esptool = { ...t, ver: `${m[1]}.${m[2]}`, v5: +m[1] >= 5 }; return S.esptool; }
+    if (r.code === 0 && /[\\/]/.test(t.cmd)) { S.esptool = { ...t, ver: "?", v5: false }; return S.esptool; }
+  }
+  return null;
+}
+
+async function openFlash(port) {
+  if (F.running) { $("flashModal").hidden = false; return; }
+  F.port = port;
+  const p = S.ports.get(port);
+  $("fTitle").textContent = `Flash ${port}${p ? " — " + titleOf(p) : ""}`;
+  const pref = S.settings.flash || {};
+  $("fBaud").value = String(pref.baud || 460800); $("fErase").checked = false; $("fMon").checked = pref.mon !== false;
+  $("fProg").firstChild.style.width = "0"; $("fLog").replaceChildren();
+  $("fStart").disabled = !F.file;
+  $("flashModal").hidden = false;
+  if (!S.live) { $("fTool").textContent = "Flash virker i den installerede app."; return; }
+  if (S.busy[port] === "busy" && !S.sessions.has(port)) flog("⚠ Porten er åben i et andet program — luk det først, ellers fejler esptool.");
+  $("fTool").textContent = "Leder efter esptool…";
+  const t = await findEsptool();
+  $("fTool").replaceChildren(t ? `esptool ${t.ver} — ${t.label}` : h("span", {}, "esptool blev ikke fundet. Installér Arduino IDE med ESP32-support, kør ",
+    h("span", { class: "mono", text: "pip install esptool" }), ", eller hent den færdige esptool.exe fra ",
+    h("a", { href: "https://github.com/espressif/esptool/releases", target: "_blank", text: "github.com/espressif/esptool/releases" }), " og angiv stien under ⚙."));
+}
+
+function flog(text, cls) { const l = $("fLog"); l.append(h("div", { class: cls || "", text })); l.scrollTop = l.scrollHeight; }
+
+async function pickFile(file) {
+  if (!file) return;
+  const buf = new Uint8Array(await file.arrayBuffer());
+  F.file = { name: file.name, bytes: buf };
+  $("fFile").textContent = file.name;
+  const kb = (buf.length / 1024).toFixed(0);
+  const magic = buf[0] === 0xe9;
+  $("fOffset").value = /factory|merged|full/i.test(file.name) ? "0x0" : "0x10000";
+  $("fFileInfo").textContent = `${kb} kB · ${magic ? "ESP-image (0xE9)" : "⚠ starter ikke med ESP-image-magic 0xE9 — er det den rigtige fil?"} · adresse foreslået ud fra filnavnet`;
+  $("fStart").disabled = false;
+}
+$("drop").onclick = () => $("fInput").click();
+$("fInput").onchange = () => pickFile($("fInput").files[0]);
+$("drop").addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+$("drop").addEventListener("dragleave", () => $("drop").classList.remove("over"));
+$("drop").addEventListener("drop", (e) => { e.preventDefault(); $("drop").classList.remove("over"); pickFile(e.dataTransfer.files[0]); });
+$("fClose").onclick = () => ($("flashModal").hidden = true);
+$("bFlashT").onclick = () => S.active && openFlash(S.active);
+$("fAbort").onclick = () => F.proc?.kill().catch(() => {});
+
+$("fStart").onclick = async () => {
+  if (!S.live || !F.file || F.running) return;
+  const t = await findEsptool();
+  if (!t) { flog("esptool mangler — se ovenfor.", "dn"); return; }
+  const d = S.desktop, port = F.port, sess = S.sessions.get(port);
+  const baud = $("fBaud").value, off = $("fOffset").value, erase = $("fErase").checked;
+  S.settings.flash = { baud: +baud, mon: $("fMon").checked }; saveSettings();
+  const dir = `${S.dir}\\flash`; await d.fs.mkdir(dir, { recursive: true });
+  F.path = `${dir}\\${F.file.name.replace(/[^\w.-]/g, "_")}`;
+  await d.fs.writeFile(F.path, F.file.bytes);
+  // release our own monitor first; it reopens by itself when esptool has finished
+  if (sess) { sess.yieldWhy = "flasher"; sess.flashing = true; cmd(sess, "CLOSE"); sysLine(sess, `⤓ Flasher ${F.file.name} @ ${off}…`); }
+  await new Promise((r) => setTimeout(r, 400));
+  const wf = t.v5 ? "write-flash" : "write_flash";
+  const args = [...t.pre, "--port", port, "--baud", baud, wf, "-z", ...(erase ? [t.v5 ? "--erase-all" : "--erase-all"] : []), off, F.path];
+  $("fLog").replaceChildren(); flog("> esptool " + args.slice(t.pre.length).join(" "), "mut");
+  F.running = true; $("fStart").disabled = true; $("fAbort").hidden = false; $("fProg").firstChild.style.width = "0";
+  const bar = $("fProg").firstChild;
+  let buf = "";
+  const onOut = (chunk) => {
+    buf += chunk;
+    const parts = buf.split(/\r\n|\n|\r/); buf = parts.pop();
+    for (const l of parts) {
+      if (!l.trim()) continue;
+      const pm = /(\d+(?:\.\d+)?)\s?%/.exec(l);
+      if (pm && /writing|erasing|%/i.test(l)) { bar.style.width = Math.min(100, +pm[1]) + "%"; if (!/100/.test(pm[1]) && /Writing at/i.test(l) && $("fLog").lastChild?.textContent.startsWith("Writing at")) { $("fLog").lastChild.textContent = l.trim(); continue; } }
+      flog(l.trim(), /error|fatal|failed/i.test(l) ? "dn" : /hash of data verified|leaving|hard resetting/i.test(l) ? "up" : "");
+    }
+  };
+  const pr = d.childProcess.spawn(t.cmd, args);
+  F.proc = pr;
+  pr.stdout.on("data", onOut); pr.stderr.on("data", onOut);
+  pr.on("error", (e) => flog("Kunne ikke starte esptool: " + e.message, "dn"));
+  pr.on("exit", (code) => {
+    onOut("\n");
+    F.running = false; F.proc = null; $("fStart").disabled = false; $("fAbort").hidden = true;
+    const ok = code === 0;
+    if (ok) bar.style.width = "100%";
+    flog(ok ? "✔ Færdig — boardet er genstartet." : `✖ esptool sluttede med kode ${code}`, ok ? "up" : "dn");
+    if (S.settings.notify) d.notification.show({ body: ok ? `${port}: firmware flashet (${F.file.name})` : `${port}: flash fejlede` }).catch(() => {});
+    beep(ok);
+    const s2 = S.sessions.get(port);
+    if (s2) { s2.flashing = false; s2.yieldWhy = null; sysLine(s2, ok ? "✔ Flash færdig" : "✖ Flash fejlede"); setTimeout(() => cmd(s2, "OPEN"), 1200); }
+    else if (ok && $("fMon").checked) setTimeout(() => openSession(port), 1500);
+  });
+};
+
+// ---------------------------------------------------------------- network devices (ESPHome API + raw TCP)
+const netId = (type, name, host, port) => (type === "api" ? `esp:${name}` : `tcp:${host}:${port}`);
+function netDevices() {
+  const out = new Map();
+  for (const d of S.discovered.values()) {
+    const id = netId("api", d.name);
+    out.set(id, { id, type: "api", name: d.name, label: d.txt.friendly_name || d.name, host: d.ip || d.host, port: d.port || 6053, txt: d.txt, seen: d.seen, fresh: d.fresh, discovered: true });
+  }
+  for (const [id, c] of Object.entries(S.settings.net || {})) {
+    const cur = out.get(id);
+    if (cur) Object.assign(cur, { saved: true, key: c.key, label: c.label || cur.label, port: c.port || cur.port, host: cur.host || c.host });
+    else out.set(id, { id, type: c.type, name: c.name, label: c.label || c.name, host: c.host, port: c.port, key: c.key, saved: true, txt: {} });
+  }
+  return [...out.values()].sort((a, b) => a.label.localeCompare(b.label, "da"));
+}
+
+function renderNet() {
+  const devs = netDevices();
+  $("netCount").textContent = devs.length ? `(${devs.length})` : "";
+  $("bScan").textContent = S.scanning ? "Scanner…" : "⟳ Scan";
+  $("bScan").disabled = S.scanning;
+  $("net").replaceChildren(...(devs.length ? devs.map(netCard) : [h("div", { class: "empty", text: S.scanning ? "Søger efter ESPHome-enheder…" : "Ingen netværksenheder fundet endnu. Tryk ⟳ Scan, eller tilføj én manuelt." })]));
+}
+
+function netCard(dv) {
+  const sess = S.sessions.get(dv.id);
+  const enc = !!dv.txt?.api_encryption;
+  const needKey = dv.type === "api" && enc && !dv.key;
+  const bad = S.keyBad.has(dv.id);
+  const stale = dv.discovered && !dv.fresh;
+  const det = [dv.host ? `${dv.host}:${dv.port}` : "ingen adresse", dv.txt?.version && `ESPHome ${dv.txt.version}`, dv.txt?.board || dv.txt?.platform, dv.saved && !dv.discovered && dv.type === "api" ? "ikke fundet ved scan" : null, stale && dv.seen ? `sidst set ${fmtTime(dv.seen, false)}` : null].filter(Boolean).join(" · ");
+  const el = h("div", { class: "card" + (stale ? " gone" : ""), title: `Klik for at kopiere ${dv.host || ""}` },
+    h("span", { class: "com nt", text: dv.type === "api" ? "ESP" : "TCP" }),
+    h("span", { class: "name", text: dv.label }),
+    h("span", { class: "tags" },
+      dv.type === "api" && (bad ? h("span", { class: "badge b-keybad", title: "Enheden afviste nøglen — ret den under ✎", text: "FORKERT NØGLE" })
+        : needKey ? h("span", { class: "badge b-key", title: "Enheden bruger kryptering — indsæt API-nøglen under ✎", text: "MANGLER NØGLE" })
+        : dv.key ? (S.keyOk.has(dv.id) ? h("span", { class: "badge b-keyok", title: "Nøglen virkede ved sidste forbindelse", text: "🔒 NØGLE OK" })
+          : h("span", { class: "badge b-esp", title: "Nøgle gemt — bliver bekræftet første gang du forbinder", text: "🔒 NØGLE GEMT" }))
+        : h("span", { class: "badge b-esp", title: enc ? "" : "Enheden annoncerer ikke kryptering", text: "API" })),
+      sess && h("span", { class: "badge b-monitor", text: "MONITOR" }),
+      dv.type === "tcp" && !sess && h("span", { class: "badge b-tcp", text: "TCP" })),
+    h("span", { class: "det", text: det }),
+    h("span", { class: "acts" },
+      h("button", { title: "Redigér / API-nøgle", text: "✎", onclick: (e) => { e.stopPropagation(); editNet(dv); } }),
+      h("button", { title: "Åbn log-monitor", text: ">_", onclick: (e) => { e.stopPropagation(); connectNet(dv); } })));
+  el.addEventListener("click", async () => {
+    if (!dv.host) return;
+    const ok = await copyText(dv.host, true);
+    el.append(h("div", { class: "copied", text: ok ? `${dv.host} kopieret` : "Kunne ikke kopiere" }));
+    setTimeout(() => el.querySelector(".copied")?.remove(), 1300);
+  });
+  return el;
+}
+
+function onMdns(list) {
+  S.scanning = false;
+  const now = new Date();
+  for (const d of S.discovered.values()) d.fresh = false;
+  for (const d of list) {
+    const isNew = !S.discovered.has(d.name);
+    S.discovered.set(d.name, { ...d, txt: d.txt || {}, seen: now, fresh: true });
+    if (isNew && !S.firstScanDone) continue;
+    if (isNew) addEvent("up", { port: "NET", key: "", altKey: "", friendly: d.txt?.friendly_name || d.name, kind: "net" });
+  }
+  S.firstScanDone = true;
+  renderNet();
+}
+function scanNet() { if (!S.live) return; S.scanning = true; renderNet(); sendWatch("mdns"); setTimeout(() => { if (S.scanning) { S.scanning = false; renderNet(); } }, 12000); }
+$("bScan").onclick = scanNet;
+
+// python + aioesphomeapi for the ESPHome API bridge
+async function findPython(force) {
+  if (S.py && !force) return S.py;
+  const d = S.desktop, ex = (c, t = 30000) => d.childProcess.exec(c, { timeout: t }).catch(() => ({ code: 1, stdout: "" }));
+  const cands = [{ cmd: "py", pre: ["-3"] }, { cmd: "python", pre: [] }];
+  const base = `${S.home}\\AppData\\Local\\Programs\\Python`;
+  for (const e of (await d.fs.readdir(base).catch(() => [])).filter((e) => e.isDirectory && /^Python3\d+/.test(e.name)).sort((a, b) => b.name.localeCompare(a.name, "en", { numeric: true })))
+    cands.push({ cmd: `${base}\\${e.name}\\python.exe`, pre: [] });
+  for (const c of cands) {
+    const base = [c.cmd, ...c.pre].map(q).join(" ");
+    const r = await ex(`${base} -c "import sys;print(sys.version.split()[0])"`);
+    const m = /^(\d+)\.(\d+)/.exec((r.stdout || "").trim());
+    if (r.code !== 0 || !m) continue;
+    const lib = await ex(`${base} -c "import aioesphomeapi;print('ok')"`);
+    S.py = { ...c, ver: `${m[1]}.${m[2]}`, okVer: +m[1] > 3 || (+m[1] === 3 && +m[2] >= 11), hasLib: lib.code === 0 && /ok/.test(lib.stdout) };
+    return S.py;
+  }
+  S.py = { none: true };
+  return S.py;
+}
+async function showPyStatus() {
+  const box = $("nPy");
+  if ($("nType").value !== "api") { box.replaceChildren(); return; }
+  if (!S.live) { box.textContent = "ESPHome-API kræver den installerede app."; return; }
+  box.textContent = "Tjekker Python…";
+  const py = await findPython();
+  if (py.none) {
+    box.replaceChildren("ESPHome-API'et bruger Python-pakken aioesphomeapi (den samme som Home Assistant). Python 3.11+ blev ikke fundet. Installér den fra ",
+      h("a", { href: "https://www.python.org/downloads/windows/", target: "_blank", text: "python.org" }), " eller med ", h("span", { class: "mono", text: "winget install Python.Python.3.13" }), ", og genstart appen.");
+    return;
+  }
+  if (!py.okVer) { box.textContent = `Python ${py.ver} er for gammel — aioesphomeapi kræver 3.11 eller nyere.`; return; }
+  if (py.hasLib) { box.textContent = `✔ Python ${py.ver} med aioesphomeapi er klar.`; return; }
+  const btn = h("button", { type: "button", text: "Installér aioesphomeapi" });
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = "Installerer… (kan tage et minut)";
+    const r = await S.desktop.childProcess.exec(`${[py.cmd, ...py.pre].map(q).join(" ")} -m pip install --user --upgrade aioesphomeapi`, { timeout: 600000 }).catch((e) => ({ code: 1, stdout: "", stderr: e.message }));
+    await findPython(true);
+    if (S.py.hasLib) showPyStatus();
+    else box.replaceChildren("Installationen fejlede:", h("div", { class: "mono", style: "white-space:pre-wrap;max-height:120px;overflow:auto", text: ((r.stdout || "") + (r.stderr || "")).slice(-1200) }));
+  };
+  box.replaceChildren(`Python ${py.ver} fundet, men pakken aioesphomeapi mangler. `, btn, h("div", { text: `Kører: pip install --user aioesphomeapi` }));
+}
+
+let netEdit = null;
+function editNet(dv, why) {
+  netEdit = dv || null;
+  $("nTitle").textContent = dv ? `${dv.label}` : "Tilføj netværksenhed";
+  $("nType").value = dv?.type || "api"; $("nType").disabled = !!dv?.discovered;
+  $("nName").value = dv?.label || ""; $("nHost").value = dv?.host || ""; $("nPort").value = dv?.port || 6053;
+  $("nKey").value = dv?.key || ""; $("nKey").type = "password";
+  S.keyEnc = !!dv?.txt?.api_encryption; keyState();
+  $("nDelete").hidden = !dv?.saved;
+  const enc = dv?.txt?.api_encryption;
+  $("nInfo").textContent = why || (dv?.discovered ? `Fundet via mDNS · ${[dv.txt?.platform, dv.txt?.board, dv.txt?.version && "ESPHome " + dv.txt.version, dv.txt?.mac && "MAC " + dv.txt.mac].filter(Boolean).join(" · ")}${enc ? " · bruger kryptering" : ""}` : "Nøglen gemmes kun lokalt i settings.json på denne pc.");
+  syncNetType();
+  $("netModal").hidden = false;
+  (enc && !dv?.key ? $("nKey") : $("nHost")).focus();
+}
+function syncNetType() {
+  const api = $("nType").value === "api";
+  $("nKeyRow").hidden = !api;
+  if (!netEdit) $("nPort").value = api ? 6053 : ($("nPort").value === "6053" ? 23 : $("nPort").value);
+  showPyStatus();
+}
+$("nType").onchange = syncNetType;
+function keyState() {
+  const v = $("nKey").value.trim(), st = $("nKeyState");
+  const saved = netEdit?.key;
+  let txt, col;
+  if (!v) { txt = S.keyEnc ? "⚠ Ingen nøgle — enheden bruger kryptering, så den skal udfyldes." : "Ingen nøgle (kun til enheder uden kryptering)."; col = S.keyEnc ? "var(--amb)" : ""; }
+  else {
+    let ok = false; try { ok = v.length === 44 && atob(v).length === 32; } catch {}
+    txt = (ok ? "✔ Gyldigt format (32 bytes)" : `⚠ Usædvanligt format: ${v.length} tegn — ESPHome-nøgler er 44 tegn base64`) + (saved ? (saved === v ? " · gemt" : " · ændret, ikke gemt endnu") : " · ikke gemt endnu");
+    col = ok ? "var(--acc2)" : "var(--amb)";
+  }
+  if (netEdit && S.keyBad.has(netEdit.id) && v === saved) { txt = "✖ Enheden afviste denne nøgle ved sidste forbindelse."; col = "var(--red)"; }
+  st.textContent = txt; st.style.color = col;
+}
+$("nKey").addEventListener("input", keyState);
+$("nShow").onclick = () => { $("nKey").type = $("nKey").type === "password" ? "text" : "password"; };
+function saveNetForm() {
+  const type = $("nType").value, host = $("nHost").value.trim(), port = +$("nPort").value || (type === "api" ? 6053 : 23);
+  const label = $("nName").value.trim() || host;
+  if (!host) { toast("Angiv host eller IP"); return null; }
+  const name = netEdit?.name || label.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  const id = netEdit?.discovered ? netEdit.id : netId(type, name, host, port);
+  if (netEdit?.saved && netEdit.id !== id) delete S.settings.net[netEdit.id];
+  const newKey = type === "api" ? $("nKey").value.trim() : undefined;
+  if (newKey !== netEdit?.key) { S.keyBad.delete(id); S.keyOk.delete(id); }
+  S.settings.net[id] = { type, name, label, host, port, key: newKey };
+  saveSettings(); renderNet();
+  return netDevices().find((x) => x.id === id);
+}
+$("netForm").addEventListener("submit", (e) => { e.preventDefault(); const dv = saveNetForm(); if (dv) { $("netModal").hidden = true; connectNet(dv); } });
+$("nSaveOnly").onclick = () => { if (saveNetForm()) $("netModal").hidden = true; };
+$("nDelete").onclick = () => { if (netEdit) { delete S.settings.net[netEdit.id]; saveSettings(); renderNet(); } $("netModal").hidden = true; };
+$("nCancel").onclick = () => ($("netModal").hidden = true);
+$("bAddNet").onclick = () => editNet(null);
+
+async function connectNet(dv) {
+  if (S.sessions.has(dv.id)) {
+    const s = S.sessions.get(dv.id);
+    const changed = s.apiKey !== dv.key || s.host !== dv.host || s.netPort !== dv.port;
+    if ((s.status === "missing" || changed) && S.live) closeSession(dv.id); else { showSession(dv.id); return; }
+  }
+  if (!dv.host) { editNet(dv, "Enheden har ingen adresse endnu — angiv IP eller .local-navn."); return; }
+  if (dv.type === "api") {
+    if (dv.txt?.api_encryption && !dv.key) { editNet(dv, "Enheden bruger kryptering. Indsæt API-nøglen fra dens YAML (api: encryption: key:)."); return; }
+    if (S.live) {
+      const py = await findPython();
+      if (py.none || !py.okVer || !py.hasLib) { editNet(dv, "ESPHome-API'et kræver Python med aioesphomeapi — se nedenfor."); return; }
+      if (!S.apiScript) { S.apiScript = `${S.dir}\\cpb_api.py`; await S.desktop.fs.writeFile(S.apiScript, $("api-src").textContent, "utf8"); }
+    }
+  }
+  const s = { ...newSession(dv.id), kind: dv.type, label: dv.label, host: dv.host, netPort: dv.port, apiKey: dv.key, key: dv.id, mode: "keep" };
+  S.sessions.set(dv.id, s);
+  if (S.live) startSerial(s);
+  sysLine(s, dv.type === "api" ? `ESPHome-logs fra ${dv.label} (${dv.host}:${dv.port}) via native API${dv.key ? " med kryptering" : ""} — samme log som dashboardets "Logs".` : `TCP-seriel til ${dv.host}:${dv.port}`);
+  if (S.settings.autoLog) toggleRec(s);
+  showSession(dv.id);
+}
+
+// ---------------------------------------------------------------- tray & hotkey
+let trayIcon;
+function updateTray() {
+  if (!S.live || !S.trayOk) return;
+  trayIcon ||= drawIcon(32, false);
+  const usb = sortPorts([...S.ports.values()].filter((p) => p.kind === "usb"));
+  const menu = [
+    ...(usb.length ? usb.map((p) => ({ label: `${p.port}  —  ${titleOf(p).slice(0, 40)}`, click: () => copyText(p.port).then((ok) => ok && toast(`${p.port} kopieret`)) })) : [{ label: "Ingen USB-porte", enabled: false }]),
+    { type: "separator" },
+    { label: "Notifikationer", type: "checkbox", checked: S.settings.notify, click: () => $("bNotify").click() },
+  ];
+  S.desktop.tray.set({ icon: trayIcon, iconIsTemplate: false, title: "PortPilot", toolTip: usb.length ? usb.map((p) => p.port).join(", ") : "Ingen USB-porte", menu }).catch(() => (S.trayOk = false));
+}
+async function registerHotkey(old) {
+  const gs = S.desktop.globalShortcut;
+  if (old) await gs.unregister(old).catch(() => {});
+  if (!S.settings.hotkey) return;
+  const ok = await gs.register(S.settings.hotkey, () => { if (document.hasFocus()) S.desktop.window.hide(); else S.desktop.window.show(); }).catch(() => false);
+  if (!ok) toast(`Genvejen ${S.settings.hotkey} kunne ikke registreres`);
+}
+
+// ---------------------------------------------------------------- update check (stand-alone PortPilot.exe only)
+const REPO = "OldSmurf56/PortPilot";
+function newer(a, b) { const pa = a.split(/[.-]/).map((n) => parseInt(n, 10) || 0), pb = b.split(/[.-]/).map((n) => parseInt(n, 10) || 0); for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); return false; }
+async function checkUpdate() {
+  const cur = window.__PORTPILOT__?.version; if (!cur) return;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } });
+    if (!r.ok) return;
+    const j = await r.json(), latest = String(j.tag_name || "").replace(/^v/, "");
+    const url = String(j.html_url || ""); if (!url.startsWith("https://")) return;
+    if (latest && newer(latest, cur)) setBanner(`PortPilot ${latest} er klar — du kører ${cur}.`, false, h("a", { href: url, target: "_blank", text: "Hent opdateringen på GitHub", style: "display:inline-block;margin-top:8px;color:var(--acc2);font-weight:600" }));
+  } catch {}
+}
+
+// ---------------------------------------------------------------- banner / boot
+function setBanner(text, err, btn) {
+  const b = $("banner");
+  if (!text) { b.replaceChildren(); return; }
+  b.replaceChildren(h("div", { class: "banner", style: err ? "border-color:var(--red)" : "" }, h("b", { text: err ? "Noget gik galt" : "PortPilot" }), h("div", { class: err ? "mono" : "", style: "white-space:pre-wrap;font-size:13px", text }), btn));
+}
+
+async function boot() {
+  let desktop = null;
+  try { desktop = await (window.claude?.use?.("desktop") ?? null); } catch {}
+  S.desktop = desktop;
+  if (!desktop?.fs) return demoMode(desktop);
+  desktop.app.dock.setIcon(drawIcon(256)).catch(() => {});
+  applyWindow().catch(() => {});
+  const perm = await desktop.permissions.state().catch(() => ({}));
+  if (perm["full-access"] === "granted") return start();
+  if (perm["full-access"] === "unavailable") { setBanner("Appen har brug for 'fuld adgang' for at læse COM-porte, men den er ikke tilgængelig i dette vindue. Prøv igen om lidt, eller tjek at du er logget ind i Claude-appen.", true, h("button", { text: "Prøv igen", onclick: () => location.reload() })); return; }
+  setBanner("For at se COM-porte og åbne seriel monitor skal appen køre et lille hjælpeprogram (bygges lokalt med Windows' egen .NET-compiler) og gemme indstillinger i %LOCALAPPDATA%\\PortPilot.", false,
+    h("button", { text: "Giv adgang og start", onclick: async () => { const r = await desktop.permissions.request(["full-access", "notifications", "menu-bar", "shortcuts"]).catch((e) => ({ err: e })); if (r["full-access"] === "granted") start(); else if (r["full-access"] === "denied") setBanner("Fuld adgang blev afvist. Åbn Tilladelser for at slå den til.", true, h("button", { text: "Tilladelser…", onclick: () => desktop.permissions.manage().then(() => location.reload()) })); } }));
+}
+
+async function start() {
+  const d = S.desktop;
+  try {
+    S.live = true;
+    if ((await d.os.platform()) !== "win32") throw new Error("PortPilot er bygget til Windows (COM-porte via SetupAPI).");
+    S.home = await d.os.homedir();
+    S.dir = `${S.home}\\AppData\\Local\\PortPilot`;
+    await d.fs.mkdir(S.dir, { recursive: true });
+    await loadSettings();
+    syncHeader();
+    await ensureHelper(false);
+    setBanner(null);
+    startWatcher();
+    S.apiScript = `${S.dir}\\cpb_api.py`;
+    await d.fs.writeFile(S.apiScript, $("api-src").textContent, "utf8").catch(() => {});
+    setInterval(() => S.watcher && !S.scanning && sendWatch("mdns"), 120000);
+    const st = await d.permissions.state().catch(() => ({}));
+    if (st["menu-bar"] === "granted" || st["menu-bar"] === "prompt") { S.trayOk = true; updateTray(); }
+    if (st.shortcuts === "granted") registerHotkey();
+    // monitors open before a reload (e.g. widget toggle) are reopened after the first port list
+    try { S.restore = JSON.parse(ls("cpbx.open") || "[]"); } catch { S.restore = []; }
+    renderEvents();
+    checkUpdate(); setInterval(checkUpdate, 12 * 3600 * 1000);
+  } catch (e) {
+    S.live = false;
+    setBanner(String(e.message || e), true, h("button", { text: "Prøv igen", onclick: () => location.reload() }));
+  }
+}
+
+// ---------------------------------------------------------------- demo (browser / preview)
+function demoMode(desktop) {
+  S.demo = true;
+  const btn = h("button", { text: "Installér som app" });
+  desktop?.install?.state().then((st) => {
+    if (st === "installed" && desktop.install.open) { btn.textContent = "Åbn appen"; btn.onclick = () => desktop.install.open(); }
+    else if (st === "available") btn.onclick = () => desktop.install.request().then((r) => r === "installed" && toast("Installeres…"));
+    else btn.remove();
+  }).catch(() => btn.remove());
+  setBanner("Dette er en forhåndsvisning med eksempeldata. Installér appen fra Claude desktop-appen for at bruge den med dine rigtige COM-porte.", false, btn);
+  onPorts([
+    { port: "COM7", friendly: "USB Serial Device (COM7)", instance: "USB\\VID_303A&PID_1001&MI_00\\6&2F1C3A0&0&0000", parent: "USB\\VID_303A&PID_1001\\DC:DA:0C:21:4B:90", bus: "USB JTAG/serial debug unit", location: "0000.0014.0000.003.000.000.000.000.000" },
+    { port: "COM5", friendly: "Silicon Labs CP210x USB to UART Bridge (COM5)", instance: "USB\\VID_10C4&PID_EA60\\0001", parent: "USB\\ROOT_HUB30\\4&1", bus: "CP2102 USB to UART Bridge Controller", location: "Port_#0002.Hub_#0001" },
+    { port: "COM9", friendly: "USB-SERIAL CH340 (COM9)", instance: "USB\\VID_1A86&PID_7523\\5&1A2B3C&0&4", bus: "USB Serial", location: "Port_#0004.Hub_#0001" },
+    { port: "COM1", friendly: "Communications Port (COM1)", instance: "ACPI\\PNP0501\\0", desc: "Communications Port", mfg: "(Standard port types)" },
+    { port: "COM3", friendly: "Standard Serial over Bluetooth link (COM3)", instance: "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\\7&1&0&000000000000_00000000", mfg: "Microsoft" },
+  ]);
+  S.settings.nicknames["sn:303A:1001:DC:DA:0C:21:4B:90"] = "Vejrstation ESP32-S3";
+  S.firstScanDone = true;
+  onMdns([
+    { name: "varmepumpe-ext", host: "varmepumpe-ext.local", ip: "192.168.1.61", port: 6053, txt: { friendly_name: "Varmepumpe EXT", version: "2026.12.1", platform: "ESP32", board: "esp32dev", api_encryption: "Noise_NNpsk0_25519_ChaChaPoly_SHA256" } },
+    { name: "ams-reader", host: "ams-reader.local", ip: "192.168.1.73", port: 6053, txt: { friendly_name: "AMS-læser", version: "2026.11.3", platform: "ESP32", board: "esp32-devkitc" } },
+    { name: "garage-port", host: "garage-port.local", ip: "192.168.1.88", port: 6053, txt: { friendly_name: "Garageport", version: "2026.10.2", platform: "ESP8266", board: "d1_mini", api_encryption: "Noise_NNpsk0_25519_ChaChaPoly_SHA256" } },
+  ]);
+  S.settings.net["tcp:192.168.1.40:2000"] = { type: "tcp", name: "ser2net-zigbee", label: "ser2net på Pi (Zigbee-debug)", host: "192.168.1.40", port: 2000 };
+  S.settings.net["esp:ams-reader"] = { type: "api", name: "ams-reader", key: "" };
+  S.busy = { COM7: "ready", COM5: "busy", COM9: "ready", COM1: "ready", COM3: "skipped" };
+  S.first = false;
+  setTimeout(() => {
+    onPorts([...S.ports.values(), { port: "COM12", friendly: "USB Serial Device (COM12)", instance: "USB\\VID_2E8A&PID_000A\\E6614C311B4A7A2F", bus: "Pico" }]);
+    S.busy.COM12 = "ready";
+    openSession("COM7");
+    const s = S.sessions.get("COM7"); s.plot = true; s.status = "open";
+    const demoLines = [
+      "\x1b[0;32m[I][app:029]: Running through setup()...\x1b[0m",
+      "\x1b[0;32m[I][wifi:313]: WiFi Connected!\x1b[0m",
+      "\x1b[0;36m[D][sensor:094]: 'Udetemperatur': Sending state 4.31250 °C with 1 decimals of accuracy\x1b[0m",
+      "\x1b[0;36m[D][sensor:094]: 'Luftfugtighed': Sending state 86.20000 % with 0 decimals of accuracy\x1b[0m",
+      "\x1b[0;33m[W][component:237]: Component bme280.sensor took a long time for an operation (58 ms).\x1b[0m",
+      "\x1b[0;36m[D][sensor:094]: 'Udetemperatur': Sending state 4.37500 °C with 1 decimals of accuracy\x1b[0m",
+      "\x1b[0;36m[D][sensor:094]: 'Luftfugtighed': Sending state 85.90000 % with 0 decimals of accuracy\x1b[0m",
+      "\x1b[0;31m[E][api.connection:123]: Home Assistant: Socket operation failed: HANDSHAKESTATE_READ_FAILED errno=11\x1b[0m",
+      "\x1b[0;32m[I][api.connection:1045]: Home Assistant 2026.12.3 (192.168.1.20): Connected successfully\x1b[0m",
+    ];
+    const enc = new TextEncoder();
+    demoLines.forEach((l) => ingest(s, enc.encode(l + "\r\n")));
+    for (let k = 0; k < 40; k++) { ingest(s, enc.encode(`\x1b[0;36m[D][sensor:094]: 'Udetemperatur': Sending state ${(4.3 + Math.sin(k / 5) * 0.6).toFixed(5)} °C with 1 decimals of accuracy\x1b[0m\r\n`)); ingest(s, enc.encode(`\x1b[0;36m[D][sensor:094]: 'Luftfugtighed': Sending state ${(86 - Math.cos(k / 7) * 2).toFixed(5)} % with 0 decimals of accuracy\x1b[0m\r\n`)); }
+    s.status = "open"; renderTabs(); renderMon(true);
+  }, 400);
+}
+
+window.addEventListener("beforeunload", () => { for (const s of S.sessions.values()) { flushRec(s); try { s.proc?.stdin.write("QUIT\n"); } catch {} } });
+syncHeader(); renderList(); renderEvents();
+boot();
+}
+</script>
+</body>
+</html>
