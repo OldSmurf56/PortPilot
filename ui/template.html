@@ -193,7 +193,8 @@ header button{min-width:30px;padding:3px 7px}
 </form></div>
 
 <div class="modal" id="setModal" hidden><div class="dlg">
-  <h2>Indstillinger</h2>
+  <h2>Indstillinger <span id="sVer" class="mut" style="font-weight:400;font-size:13px"></span></h2>
+  <div class="row" id="sUpdRow" hidden style="margin:0 0 6px;align-items:center"><button type="button" id="sUpd">Søg efter opdatering</button><span id="sUpdInfo" class="hint"></span></div>
   <label>Notifikation ved ny port <input type="checkbox" id="sNotify"></label>
   <label>Lyd ved til/fra <input type="checkbox" id="sSound"></label>
   <label>Kopiér ny port til udklipsholder automatisk <input type="checkbox" id="sAutoCopy"></label>
@@ -968,7 +969,10 @@ $("bSet").onclick = () => {
   const st = S.settings;
   $("sNotify").checked = st.notify; $("sSound").checked = st.sound; $("sAutoCopy").checked = st.autoCopy; $("sAutoMon").checked = st.autoMon; $("sAutoLog").checked = st.autoLog;
   $("sBusy").value = String(st.busyInterval); $("sBaud").value = String(st.baud); $("sHotkey").value = st.hotkey; $("sMax").value = st.maxLines; $("sHl").value = st.highlight; $("sLogDir").value = st.logDir; $("sEsptool").value = st.esptool || "";
-  $("sInfo").textContent = S.live ? `Data: ${S.dir}${window.__PORTPILOT__?.version ? " · PortPilot " + window.__PORTPILOT__.version : ""}` : "Kører som forhåndsvisning — installér appen for at bruge den med rigtige porte.";
+  const ver = window.__PORTPILOT__?.version;
+  $("sVer").textContent = ver ? `PortPilot ${ver}` : "";
+  $("sUpdRow").hidden = !ver; $("sUpdInfo").replaceChildren();
+  $("sInfo").textContent = S.live ? `Data: ${S.dir}` : "Kører som forhåndsvisning — installér appen for at bruge den med rigtige porte.";
   $("setModal").hidden = false;
 };
 $("sCancel").onclick = () => ($("setModal").hidden = true);
@@ -1322,15 +1326,25 @@ async function registerHotkey(old) {
 const REPO = "OldSmurf56/PortPilot";
 function newer(a, b) { const pa = a.split(/[.-]/).map((n) => parseInt(n, 10) || 0), pb = b.split(/[.-]/).map((n) => parseInt(n, 10) || 0); for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); return false; }
 async function checkUpdate() {
-  const cur = window.__PORTPILOT__?.version; if (!cur) return;
+  const cur = window.__PORTPILOT__?.version; if (!cur) return null;
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } });
-    if (!r.ok) return;
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
+    if (!r.ok) return { error: `GitHub svarede ${r.status}` };
     const j = await r.json(), latest = String(j.tag_name || "").replace(/^v/, "");
-    const url = String(j.html_url || ""); if (!url.startsWith("https://")) return;
-    if (latest && newer(latest, cur)) setBanner(`PortPilot ${latest} er klar — du kører ${cur}.`, false, h("a", { href: url, target: "_blank", text: "Hent opdateringen på GitHub", style: "display:inline-block;margin-top:8px;color:var(--acc2);font-weight:600" }));
-  } catch {}
+    const url = String(j.html_url || ""); if (!url.startsWith("https://")) return { error: "uventet svar fra GitHub" };
+    const isNew = !!latest && newer(latest, cur);
+    if (isNew) setBanner(`PortPilot ${latest} er klar — du kører ${cur}.`, false, h("a", { href: url, target: "_blank", text: "Hent opdateringen på GitHub", style: "display:inline-block;margin-top:8px;color:var(--acc2);font-weight:600" }));
+    return { cur, latest, url, isNew };
+  } catch (e) { return { error: "ingen forbindelse til GitHub" }; }
 }
+$("sUpd").onclick = async () => {
+  const info = $("sUpdInfo"); info.textContent = "Tjekker…";
+  const r = await checkUpdate();
+  if (!r) info.textContent = "";
+  else if (r.error) info.textContent = `Kunne ikke tjekke: ${r.error}`;
+  else if (r.isNew) info.replaceChildren(`Version ${r.latest} er klar. `, h("a", { href: r.url, target: "_blank", text: "Hent den på GitHub", style: "color:var(--acc2);font-weight:600" }));
+  else info.textContent = `Du har den nyeste version (${r.cur}).`;
+};
 
 // ---------------------------------------------------------------- banner / boot
 function setBanner(text, err, btn) {
