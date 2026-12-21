@@ -53,7 +53,11 @@ Windows Firewall spørger muligvis, om PortPilot må bruge netværket. Sig ja ti
 
 Indstillinger, kaldenavne og API-nøgler gemmes lokalt i `%LOCALAPPDATA%\PortPilot\settings.json`. Logs gemmes som standard i `Dokumenter\PortPilot`.
 
-## Byg selv
+## For udviklere
+
+*Dette afsnit er kun relevant, hvis du vil ændre koden eller bygge programmet selv. Almindelige brugere henter bare zip-filen under [Releases](../../releases/latest).*
+
+### Byg selv
 
 Kræver [.NET SDK 8](https://dotnet.microsoft.com/download) og Python 3 på Windows:
 
@@ -62,8 +66,6 @@ python tools/build_ui.py
 dotnet build src/PortPilot/PortPilot.csproj -c Release -o out
 out\PortPilot.exe
 ```
-
-**Struktur**
 
 | Sti | Indhold |
 | --- | --- |
@@ -74,16 +76,15 @@ out\PortPilot.exe
 | `src/PortPilot/shim.js` | Broen mellem siden og programmet |
 | `tools/build_ui.py` | Samler `ui/index.html`, som bygges ind i exe'en |
 
-## Ny version
+Hvert push til `main` bygges automatisk af GitHub Actions. Test-zip'en ligger under fanen **Actions**.
 
-Opdatér `main`, og lav et tag:
+### Udgiv en ny version
 
-```bash
-git tag v0.2.0
-git push origin v0.2.0
-```
+1. Gå til **[Releases → Draft a new release](../../releases/new)**.
+2. Under **Choose a tag** skriver du et nyt versionsnummer, fx `v1.1.0`, og vælger **Create new tag on publish** (target: `main`).
+3. Klik **Generate release notes**, og tryk derefter **Publish release**.
 
-GitHub Actions bygger zip-filen og opretter releasen automatisk.
+GitHub Actions bygger zip-filen og lægger den på releasen. Kørende PortPilot-programmer giver selv besked om den nye version.
 
 ## Licens
 
