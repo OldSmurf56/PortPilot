@@ -113,10 +113,13 @@ header button{min-width:30px;padding:3px 7px}
 .tbar button{min-height:26px;padding:1px 7px;font-size:12.5px}
 .tbar .grp{display:flex;gap:3px;align-items:center}
 .tbar .sep{width:1px;align-self:stretch;background:var(--line);margin:0 3px}
+.tbar.isnet .ser,.tbar:not(.isnet) .net{display:none}
 #filter{width:150px}
 #plotWrap{height:170px;border-bottom:1px solid var(--line);background:var(--term);position:relative}
 #plot{width:100%;height:100%;display:block}
-#plotLegend{position:absolute;top:4px;left:8px;display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px}
+#plotLegend{position:absolute;top:4px;left:44px;right:8px;display:flex;flex-wrap:wrap;gap:4px 6px;font-size:11.5px}
+#plotLegend .lg{min-height:20px;padding:0 6px;font-size:11.5px;background:color-mix(in srgb,var(--term) 80%,transparent);border-color:transparent}
+#plotLegend .lg.off{opacity:.45;text-decoration:line-through}
 #term{overflow:auto;background:var(--term);padding:6px 10px;font:12.5px/1.45 "Cascadia Mono","Cascadia Code",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 #term .ln{min-height:1.45em}
 #term .ts{color:var(--mut);margin-right:8px;user-select:none}
@@ -135,26 +138,27 @@ header button{min-width:30px;padding:3px 7px}
 <section id="mon">
   <div id="tabs"></div>
   <div class="tbar">
-    <div class="grp"><select id="baud" title="Baudrate"></select></div>
-    <button id="bMode" title="Skift mellem: frigiv porten når vinduet mister fokus / hold den åben">⚡ Frigiv ved fokus-tab</button>
+    <div class="grp ser"><select id="baud" title="Baudrate"></select></div>
+    <button id="bMode" class="ser" title="Skift mellem: frigiv porten når vinduet mister fokus / hold den åben">⚡ Frigiv ved fokus-tab</button>
+    <button id="bConn" class="net" title="Afbryd eller genopret forbindelsen til enheden">⏏ Afbryd</button>
     <span class="sep"></span>
     <button id="bTs" title="Tidsstempler">🕒</button>
     <select id="ansi" title="ANSI-farver"><option value="color">ANSI farver</option><option value="strip">ANSI fjern</option><option value="raw">ANSI rå</option></select>
     <button id="bHex" title="Hex-visning">HEX</button>
-    <button id="bPlot" title="Plotter (tal fra linjer, ESPHome 'Sending state')">📈</button>
+    <button id="bPlot" title="Plotter: navn=værdi / navn: værdi i linjerne og ESPHome 'Sending state'">📈</button>
     <span class="sep"></span>
     <input type="text" id="filter" placeholder="Filter (regex)" title="Vis kun linjer der matcher">
     <button id="bPause" title="Pause autoscroll">⏸</button>
     <button id="bClear" title="Ryd">Ryd</button>
     <button id="bRec" title="Optag log til fil">● Log</button>
     <button id="bSave" title="Gem hele bufferen som fil">💾</button>
-    <span class="sep"></span>
-    <button id="bDtr" title="DTR-linje">DTR</button>
-    <button id="bRts" title="RTS-linje">RTS</button>
-    <select id="resetMode" title="Reset-metode"><option value="en">⟳ Reset (RTS→EN)</option><option value="usbjtag">⟳ Reset (ESP native USB)</option><option value="dtr">⟳ Reset (DTR, Arduino)</option><option value="boot">⤓ ESP download-mode</option></select>
-    <button id="bReset">Kør</button>
-    <span class="sep"></span>
-    <button id="bFlashT" title="Flash firmware (.bin) med esptool">⤓ Flash</button>
+    <span class="sep ser"></span>
+    <button id="bDtr" class="ser" title="DTR-linje">DTR</button>
+    <button id="bRts" class="ser" title="RTS-linje">RTS</button>
+    <select id="resetMode" class="ser" title="Reset-metode"><option value="en">⟳ Reset (RTS→EN)</option><option value="usbjtag">⟳ Reset (ESP native USB)</option><option value="dtr">⟳ Reset (DTR, Arduino)</option><option value="boot">⤓ ESP download-mode</option></select>
+    <button id="bReset" class="ser">Kør</button>
+    <span class="sep ser"></span>
+    <button id="bFlashT" class="ser" title="Flash firmware (.bin) med esptool">⤓ Flash</button>
   </div>
   <div id="plotWrap" hidden><canvas id="plot"></canvas><div id="plotLegend"></div></div>
   <div id="term"></div>
@@ -653,9 +657,10 @@ function onStatus(s, st) {
     const prev = s.status; s.status = word;
     if (word === "open" && prev !== "open") sysLine(s, prev === "yielded" ? "▶ Genoptaget" : s.kind === "serial" ? `▶ Forbundet @ ${s.baud}` : `▶ Forbundet til ${s.host}:${s.netPort}`);
     if (word === "lost") sysLine(s, s.kind === "serial" ? "✖ Port forsvandt — venter på at den kommer igen…" : "✖ Forbindelsen røg — forbinder igen…");
-    if (word === "yielded") sysLine(s, `⏸ Port frigivet${s.yieldWhy ? " (" + s.yieldWhy + ")" : ""}`);
+    if (word === "yielded") sysLine(s, s.kind === "serial" ? `⏸ Port frigivet${s.yieldWhy ? " (" + s.yieldWhy + ")" : ""}` : "⏏ Afbrudt — tryk ▶ Forbind for at genoptage, eller ✕ på fanen for at lukke");
   } else if (word === "reset") sysLine(s, "⟳ " + st);
-  renderTabs(); renderStatus(); renderList();
+  renderTabs(); renderList();
+  if (s.port === S.active) renderMon(); else renderStatus();
 }
 
 // yield logic: uploader always wins; "yield" mode also releases on window blur
@@ -771,7 +776,9 @@ function renderMon(full) {
   $("resetMode").value = s.reset; $("filter").value = s.filter;
   $("plotWrap").hidden = !s.plot;
   const ser = s.kind === "serial";
-  for (const id of ["baud", "bMode", "bDtr", "bRts", "resetMode", "bReset", "bFlashT"]) $(id).disabled = !ser;
+  document.querySelector(".tbar").classList.toggle("isnet", !ser);
+  const live = ["open", "waiting", "lost", "starting"].includes(s.status);
+  $("bConn").textContent = live ? "⏏ Afbryd" : "▶ Forbind";
   $("sendIn").disabled = s.kind === "api";
   $("sendIn").placeholder = s.kind === "api" ? "ESPHome-API'et er kun til læsning af logs" : "Send … (↑/↓ historik, \\n \\r \\xNN understøttes)";
   if (full) {
@@ -799,7 +806,7 @@ function renderTabs() {
 function renderStatus() {
   const s = S.sessions.get(S.active);
   if (!s) { $("status").replaceChildren(); return; }
-  const stTxt = { open: "Streamer", missing: "Python-pakke mangler", waiting: s.kind === "serial" ? "Venter på port…" : "Forbinder…", lost: "Port væk — venter", yielded: "Frigivet" + (s.yieldWhy ? `: ${s.yieldWhy}` : ""), starting: "Starter…", closed: "Lukket", stopped: "Stoppet" }[s.status] || s.status;
+  const stTxt = { open: "Streamer", missing: "Python-pakke mangler", waiting: s.kind === "serial" ? "Venter på port…" : "Forbinder…", lost: "Port væk — venter", yielded: s.kind === "serial" ? "Frigivet" + (s.yieldWhy ? `: ${s.yieldWhy}` : "") : "Afbrudt", starting: "Starter…", closed: "Lukket", stopped: "Stoppet" }[s.status] || s.status;
   const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : n > 1024 ? (n / 1024).toFixed(1) + " kB" : n + " B");
   $("status").replaceChildren(...[h("span", {}, h("b", { text: stTxt })), h("span", { text: `RX ${kb(s.rx)}` }), h("span", { text: `TX ${kb(s.tx)}` }), h("span", { text: `${s.lines.length} linjer` }), s.rec && h("span", { class: "mono", text: "● " + s.rec.split("\\").pop() })].filter(Boolean));
 }
@@ -810,12 +817,20 @@ $("sBaud").replaceChildren(...BAUDS.map((b) => h("option", { value: b, text: b }
 const act = () => S.sessions.get(S.active);
 $("baud").onchange = () => { const s = act(); if (!s) return; s.baud = +$("baud").value; S.settings.bauds[s.key] = s.baud; saveSettings(); cmd(s, "BAUD " + s.baud); sysLine(s, `Baudrate → ${s.baud}`); s.decoder = new TextDecoder("utf-8"); };
 $("bMode").onclick = () => { const s = act(); if (!s) return; s.mode = s.mode === "yield" ? "keep" : "yield"; S.settings.modes[s.key] = s.mode; saveSettings(); sysLine(s, s.mode === "keep" ? "📌 Hold åben: streamer i baggrunden, frigiver kun når en uploader starter." : "⚡ Frigiv ved fokus-tab: porten frigives når du klikker væk."); applyYield(s); renderMon(); };
+$("bConn").onclick = () => {
+  const s = act(); if (!s || s.kind === "serial") return;
+  if (["open", "waiting", "lost", "starting"].includes(s.status)) {
+    cmd(s, "CLOSE");
+    if (s.status !== "open") onStatus(s, "yielded"); // not connected yet: the bridge sends no status of its own
+  } else { cmd(s, "OPEN"); s.status = "waiting"; sysLine(s, `Forbinder til ${s.host}:${s.netPort}…`); }
+  renderMon(); renderTabs();
+};
 $("bTs").onclick = () => { const s = act(); if (s) { s.ts = !s.ts; renderMon(true); } };
 $("ansi").onchange = () => renderMon(true);
 $("bHex").onclick = () => { const s = act(); if (s) { s.hex = !s.hex; renderMon(true); } };
 $("bPlot").onclick = () => { const s = act(); if (s) { s.plot = !s.plot; renderMon(); } };
 $("bPause").onclick = () => { const s = act(); if (s) { s.paused = !s.paused; renderMon(); if (!s.paused) term.scrollTop = term.scrollHeight; } };
-$("bClear").onclick = () => { const s = act(); if (s) { s.lines = []; s.chunks = []; s.series.clear(); s.rx = s.tx = 0; renderMon(true); } };
+$("bClear").onclick = () => { const s = act(); if (s) { s.lines = []; s.chunks = []; s.series.clear(); s.hiddenSeries?.clear(); s.rx = s.tx = 0; renderMon(true); } };
 let filtT; $("filter").oninput = () => { clearTimeout(filtT); filtT = setTimeout(() => { const s = act(); if (s) { s.filter = $("filter").value; renderMon(true); } }, 200); };
 $("bDtr").onclick = () => { const s = act(); if (s) { s.dtr = !s.dtr; cmd(s, "DTR " + (s.dtr ? 1 : 0)); renderMon(); } };
 $("bRts").onclick = () => { const s = act(); if (s) { s.rts = !s.rts; cmd(s, "RTS " + (s.rts ? 1 : 0)); renderMon(); } };
@@ -872,12 +887,15 @@ $("bSave").onclick = async () => {
 // ---------------------------------------------------------------- plotter
 const PLOT_COLORS = ["#3ee08f", "#5aa2ff", "#ffb547", "#ff6b6b", "#c066d9", "#2fb8c4", "#e7ebf0", "#d8b02c"];
 function plotParse(s, ln) {
-  const t = plainOf(ln.x);
+  let t = plainOf(ln.x);
   const vals = [];
-  let m = /'([^']+)': Sending state (-?\d+(?:\.\d+)?)/.exec(t); // ESPHome
+  let m = /'([^']+)': Sending state (-?\d+(?:\.\d+)?)/.exec(t); // ESPHome sensor
   if (m) vals.push([m[1], +m[2]]);
-  else if (!/^\s*\[[A-Z]\]\[[^\]]+\]/.test(t) && !/^\s*[IWEDV] \(\d+\) /.test(t)) { // skip other ESPHome / ESP-IDF log lines
-    const re = /(?:^|[\s,;{])([A-Za-z_][\w.()°%/-]{0,30})\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\w.:])/g;
+  else {
+    // drop the ESPHome "[D][tag:123]:" / ESP-IDF "I (1234) tag:" prefix, then read name=value / name: value pairs;
+    // a unit may follow the number directly (473.92ppm, 21.09°C, 43.04%)
+    t = t.replace(/^\s*\[[A-Z]\]\[[^\]]+\]:?\s*/, "").replace(/^\s*[IWEDV] \(\d+\) [^:]*:\s*/, "");
+    const re = /(?:^|[\s,;{(])([A-Za-z_][\w.()°%/-]{0,30})\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\d.:])/g;
     while ((m = re.exec(t))) vals.push([m[1].trim(), +m[2]]);
     if (!vals.length && /^[\s,;\t]*-?\d+(\.\d+)?([\s,;\t]+-?\d+(\.\d+)?)*[\s,;\t]*$/.test(t)) t.trim().split(/[\s,;\t]+/).forEach((v, i) => vals.push([`v${i + 1}`, +v]));
   }
@@ -893,21 +911,27 @@ function drawPlot() {
   const w = cv.clientWidth, hgt = cv.clientHeight, dpr = devicePixelRatio || 1;
   if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = hgt * dpr; }
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, hgt);
-  const all = [...s.series.values()].flat();
+  s.hiddenSeries ||= new Set();
+  const vis = [...s.series].filter(([n]) => !s.hiddenSeries.has(n));
+  const all = vis.map(([, v]) => v).flat();
   const leg = $("plotLegend");
-  if (!all.length) { leg.replaceChildren(h("span", { class: "mut", text: "Ingen tal fundet endnu — plotteren læser 'navn: 12.3', 'a=1 b=2', rene tal pr. linje og ESPHome 'Sending state'." })); return; }
-  let lo = Math.min(...all), hi = Math.max(...all); if (lo === hi) { lo -= 1; hi += 1; }
+  if (!s.series.size) { leg.replaceChildren(h("span", { class: "mut", text: "Ingen tal fundet endnu — plotteren læser 'navn: 12.3', 'a=1 b=2', rene tal pr. linje og ESPHome 'Sending state'." })); return; }
+  let lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1; if (lo === hi) { lo -= 1; hi += 1; }
   const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
-  const y = (v) => hgt - 18 - ((v - lo) / (hi - lo)) * (hgt - 40);
+  const y = (v) => hgt - 14 - ((v - lo) / (hi - lo)) * (hgt - 48);
   g.strokeStyle = getComputedStyle(document.body).getPropertyValue("--line"); g.lineWidth = 1; g.fillStyle = getComputedStyle(document.body).getPropertyValue("--mut"); g.font = "11px Consolas, monospace";
   for (let i = 0; i <= 3; i++) { const v = lo + ((hi - lo) * i) / 3, yy = y(v); g.beginPath(); g.moveTo(44, yy); g.lineTo(w - 6, yy); g.stroke(); g.fillText(Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2), 4, yy + 4); }
   let i = 0; const legKids = []; const N = Math.max(60, ...[...s.series.values()].map((x) => x.length)) - 1;
   for (const [name, ser] of s.series) {
     const col = PLOT_COLORS[i++ % PLOT_COLORS.length];
-    g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
-    ser.forEach((v, k) => { const x = 44 + ((w - 50) * k) / N; k ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
-    g.stroke();
-    legKids.push(h("span", { style: `color:${col}`, text: `■ ${name}: ${ser[ser.length - 1]}` }));
+    const off = s.hiddenSeries.has(name);
+    if (!off) {
+      g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
+      ser.forEach((v, k) => { const x = 44 + ((w - 50) * k) / N; k ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+      g.stroke();
+    }
+    legKids.push(h("button", { type: "button", class: "lg" + (off ? " off" : ""), style: `color:${col}`, title: off ? "Vis serien" : "Skjul serien (aksen tilpasses de synlige)", text: `■ ${name}: ${ser[ser.length - 1]}`,
+      onclick: () => { off ? s.hiddenSeries.delete(name) : s.hiddenSeries.add(name); drawPlot(); } }));
   }
   leg.replaceChildren(...legKids);
 }
