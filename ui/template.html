@@ -1375,7 +1375,7 @@ async function start() {
     // monitors open before a reload (e.g. widget toggle) are reopened after the first port list
     try { S.restore = JSON.parse(ls("cpbx.open") || "[]"); } catch { S.restore = []; }
     renderEvents();
-    checkUpdate(); setInterval(checkUpdate, 12 * 3600 * 1000);
+    checkUpdate(); setInterval(checkUpdate, 3600 * 1000); // hourly: GitHub allows 60 unauthenticated calls per hour
   } catch (e) {
     S.live = false;
     setBanner(String(e.message || e), true, h("button", { text: "Prøv igen", onclick: () => location.reload() }));

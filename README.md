@@ -49,7 +49,7 @@ Windows Firewall spørger muligvis, om PortPilot må bruge netværket. Sig ja ti
 - Ikon i systembakken med portliste. Lukker du vinduet, kører PortPilot videre i baggrunden; afslut via højreklik på ikonet.
 - Global genvej **Alt+Shift+C** viser og skjuler vinduet.
 - Widget-tilstand (📌): uden ramme og altid øverst.
-- Giver besked, når der findes en ny version her på GitHub.
+- Giver besked, når der findes en ny version her på GitHub (tjekker ved start og derefter hver time).
 
 Indstillinger, kaldenavne og API-nøgler gemmes lokalt i `%LOCALAPPDATA%\PortPilot\settings.json`. Logs gemmes som standard i `Dokumenter\PortPilot`.
 
