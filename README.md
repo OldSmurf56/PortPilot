@@ -9,8 +9,11 @@
 ## Hent og kør
 
 1. Gå til **[Releases](../../releases/latest)** og hent `PortPilot-x.y.z-win.zip`.
-2. Pak zip-filen ud i en mappe, fx `C:\Programmer\PortPilot` eller `Dokumenter\PortPilot`.
-3. Start `PortPilot.exe`.
+2. Pak zip-filen ud i **`%LOCALAPPDATA%\Programs\PortPilot`**. Indsæt stien i Stifinderens adresselinje, og opret mappen, hvis den ikke findes. Det kræver ikke administrator, og mappen bliver ikke ryddet op eller synkroniseret af OneDrive.
+3. Start `PortPilot.exe`, og fastgør den gerne til Start (højreklik → **Fastgør til Start**).
+4. Skal den starte med Windows: tryk **Win+R**, skriv `shell:startup`, og læg en genvej til `PortPilot.exe` i den mappe, der åbner.
+
+**Opdatering:** Afslut PortPilot (højreklik på ikonet i systembakken → **Afslut**), og pak den nye zip ud oven i den samme mappe. Indstillinger, kaldenavne og API-nøgler ligger for sig i `%LOCALAPPDATA%\PortPilot` og bliver ikke rørt.
 
 Første gang viser Windows sikkert **"Windows beskyttede din pc"**, fordi programmet ikke er kodesigneret. Klik **Flere oplysninger → Kør alligevel**. Kildekoden ligger her i repoet, og hver zip bygges automatisk af GitHub ud fra præcis den kode, så du kan se, hvad du kører.
 
