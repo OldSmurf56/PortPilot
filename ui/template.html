@@ -896,6 +896,11 @@ const PLOT_COLORS = ["#3ee08f", "#5aa2ff", "#ffb547", "#ff6b6b", "#c066d9", "#2f
 function plotParse(s, ln) {
   let t = plainOf(ln.x);
   const vals = [];
+  // ESPHome config dump: "[C][…]" lines and the indented "  Name: value" lines under them are settings, not measurements
+  const pre = /^\s*\[([A-Z]{1,2})\]\[/.exec(t);
+  if (pre) s.inConfig = pre[1] === "C";
+  else if (s.inConfig && /^\s+\S/.test(t)) return;
+  if (s.inConfig) return;
   let m = /'([^']+)': Sending state (-?\d+(?:\.\d+)?)/.exec(t); // ESPHome sensor
   if (m) vals.push([m[1], +m[2]]);
   else {
@@ -909,7 +914,15 @@ function plotParse(s, ln) {
   for (const [name, v] of vals) {
     if (!isFinite(v)) continue;
     let ser = s.series.get(name);
-    if (!ser) { if (s.series.size >= 8) continue; ser = []; s.series.set(name, ser); }
+    if (!ser) {
+      if (s.series.size >= 8) {
+        // full: make room by dropping a one-off value (≤2 points), never a series that keeps updating
+        const weak = [...s.series].filter(([, a]) => a.length <= 2).sort((a, b) => a[1].length - b[1].length)[0];
+        if (!weak) continue;
+        s.series.delete(weak[0]); s.hiddenSeries?.delete(weak[0]);
+      }
+      ser = []; s.series.set(name, ser);
+    }
     ser.push(v); if (ser.length > 600) ser.shift();
   }
 }
