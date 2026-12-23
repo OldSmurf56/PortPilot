@@ -10,6 +10,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#eef1f5,#111418);--pan:light-dark(#ffffff,#1a1e24);--pan2:light-dark(#f5f7fa,#20252d);--line:light-dark(#d9dee6,#2b313a);--ink:light-dark(#151a21,#e7ebf0);--mut:light-dark(#5d6775,#8d97a5);--acc:#18c46f;--acc2:light-dark(#0b8a4c,#3ee08f);--blue:light-dark(#1f6fd1,#5aa2ff);--amb:light-dark(#b86e00,#ffb547);--red:light-dark(#c62828,#ff6b6b);--term:light-dark(#fbfcfd,#0c0e11)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden}
 button,select,input,textarea{font:inherit;color:inherit}
@@ -233,9 +234,9 @@ header .upd{background:var(--acc);color:#04170c;font-weight:700;font-size:12.5px
 </style>
 <div class="modal" id="flashModal" hidden><div class="dlg" style="width:min(600px,100%)">
   <h2 id="fTitle">Flash firmware</h2>
-  <div id="drop"><b id="fFile">Vælg eller træk en .bin-fil hertil</b><span class="hint" id="fFileInfo">ESPHome: brug "Factory"-filen til nye boards, "OTA"-filen til opdatering.</span></div>
+  <div id="drop"><b id="fFile">📂 Vælg fil…</b><span class="hint" id="fFileInfo">ESPHome: brug "Factory"-filen til nye boards, "OTA"-filen til opdatering.</span></div>
   <input type="file" id="fInput" accept=".bin" hidden>
-  <label id="fBakRow">Eller gendan en backup <select id="fBak" style="max-width:300px"><option value="">— vælg —</option></select></label>
+  <label id="fBakRow" hidden>Eller gendan en PortPilot-backup <select id="fBak" style="max-width:300px"><option value="">— vælg —</option></select></label>
   <label>Adresse <select id="fOffset"><option value="0x0">0x0 — factory / merged (komplet image)</option><option value="0x10000">0x10000 — kun app (bootloader findes allerede)</option></select></label>
   <label>Baudrate <select id="fBaud"><option>115200</option><option>230400</option><option selected>460800</option><option>921600</option></select></label>
   <label>Slet hele flash først (erase) <input type="checkbox" id="fErase"></label>
@@ -272,16 +273,16 @@ header .upd{background:var(--acc);color:#04170c;font-weight:700;font-size:12.5px
 <div class="modal" id="otaModal" hidden><div class="dlg" style="width:min(600px,100%)">
   <h2 id="oTitle">Gendan over netværket</h2>
   <p class="hint" style="margin-top:0">Sender en gemt firmware til enheden med ESPHomes OTA, ligesom en trådløs opdatering fra dashboardet. Brug en <b>OTA-fil</b>: ESPHome-dashboardets <i>Download → OTA format</i> eller PortPilots backup-OTA-fil. Enheden genstarter med den valgte firmware og kører den, indtil du installerer igen fra Home Assistant.</p>
-  <div id="oDrop" class="drop" style="border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;margin:6px 0 4px"><b id="oFile" style="display:block">Vælg eller træk en .bin-fil hertil</b><span class="hint" id="oFileInfo">eller vælg en backup nedenfor</span></div>
+  <div id="oDrop" class="drop" style="border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;margin:6px 0 4px"><b id="oFile" style="display:block">📂 Vælg fil…</b><span class="hint" id="oFileInfo">Klik for at finde OTA-filen (fx i Overførsler), eller træk den hertil</span></div>
   <input type="file" id="oInput" accept=".bin" hidden>
-  <label id="oBakRow">Eller vælg en backup <select id="oBak" style="max-width:300px"><option value="">— vælg —</option></select></label>
+  <label id="oBakRow" hidden>Eller vælg en PortPilot-backup <select id="oBak" style="max-width:300px"><option value="">— vælg —</option></select></label>
   <label>Host / IP <input type="text" id="oHost" class="mono" style="width:220px"></label>
   <label>OTA-port <input type="number" id="oPort" min="1" max="65535" style="width:110px"></label>
   <label>OTA-kodeord (tomt hvis ingen) <input type="password" id="oPw" class="mono" style="width:220px" autocomplete="off"></label>
   <label>Husk kodeordet for denne enhed <input type="checkbox" id="oRemember"></label>
   <div id="oProg" style="height:8px;border-radius:4px;background:var(--pan2);overflow:hidden;margin-top:10px"><i style="display:block;height:100%;width:0;background:var(--acc);transition:width .2s"></i></div>
   <div id="oLog" style="background:var(--term);border:1px solid var(--line);border-radius:8px;padding:6px 8px;height:120px;overflow:auto;font:12px/1.4 'Cascadia Mono',Consolas,monospace;white-space:pre-wrap;margin-top:8px"></div>
-  <div class="row"><button class="ok" id="oStart" disabled>⤓ Send firmware</button><button id="oClose">Luk</button></div>
+  <div class="row"><button class="ok" id="oStart" disabled>⏪ Send firmwaren til enheden</button><button id="oClose">Luk</button></div>
 </div></div>
 <div id="toast" hidden></div>
 
@@ -1312,14 +1313,15 @@ $("bkStart").onclick = async () => {
     }
     await d.fs.writeFile(`${base}.json`, JSON.stringify(info, null, 2), "utf8");
     B.last = `${base}.bin`; $("bkShow").hidden = false;
-    done(true, `✔ Backup gemt: ${base.split("\\").pop()}.bin (${(img.length / 1048576).toFixed(1)} MB${mac ? ", MAC " + mac : ""}). Gendan via ⤓ Flash → "Eller gendan en backup".`);
+    done(true, `✔ Backup gemt: ${base.split("\\").pop()}.bin (${(img.length / 1048576).toFixed(1)} MB${mac ? ", MAC " + mac : ""}). Gendan via ⤓ Flash → "Eller gendan en PortPilot-backup".`);
   } catch (e) { done(false, "✖ " + e.message); }
 };
 
 // restore: list saved backups in the flash dialog
 async function listBackups(port) {
   const sel = $("fBak"); sel.replaceChildren(h("option", { value: "", text: "— vælg —" }));
-  if (!S.live) { $("fBakRow").hidden = true; return; }
+  $("fBakRow").hidden = true;
+  if (!S.live) return;
   const p = S.ports.get(port);
   const files = (await S.desktop.fs.readdir(bakDir()).catch(() => [])).filter((e) => e.isFile && /\.json$/i.test(e.name)).map((e) => e.name).sort().reverse().slice(0, 40);
   const items = [];
@@ -1356,12 +1358,12 @@ const otaPortFor = (dv) => (/8266|8285/i.test(dv.txt?.platform || "") ? 8266 : /
 
 async function openOta(dv) {
   if (O.running) { $("otaModal").hidden = false; return; }
-  O.dv = dv; O.file = null;
+  O.dv = dv; O.file = null; $("oBakRow").hidden = true;
   const saved = S.settings.net?.[dv.id] || {};
-  $("oTitle").textContent = `Gendan ${dv.label} over netværket`;
+  $("oTitle").textContent = `⏪ Gendan firmware på ${dv.label}`;
   $("oHost").value = dv.host || ""; $("oPort").value = saved.otaPort || otaPortFor(dv);
   $("oPw").value = saved.otaPassword || ""; $("oRemember").checked = !!saved.otaPassword;
-  $("oFile").textContent = "Vælg eller træk en .bin-fil hertil"; $("oFileInfo").textContent = "eller vælg en backup nedenfor";
+  $("oFile").textContent = "📂 Vælg fil…"; $("oFileInfo").textContent = "Klik for at finde OTA-filen (fx i Overførsler), eller træk den hertil";
   $("oProg").firstChild.style.width = "0"; $("oLog").replaceChildren(); $("oStart").disabled = true;
   $("otaModal").hidden = false;
   if (!S.live) { olog("Gendannelse virker i den installerede app."); return; }
@@ -1475,7 +1477,7 @@ function netCard(dv) {
     h("span", { class: "det", text: det }),
     h("span", { class: "acts" },
       h("button", { title: "Redigér / API-nøgle", text: "✎", onclick: (e) => { e.stopPropagation(); editNet(dv); } }),
-      dv.type === "api" && h("button", { title: "Gendan firmware over netværket (OTA)", text: "⤓", onclick: (e) => { e.stopPropagation(); openOta(dv); } }),
+      dv.type === "api" && h("button", { title: "Gendan firmware: send en gemt OTA-fil til enheden over netværket", text: "⏪", onclick: (e) => { e.stopPropagation(); openOta(dv); } }),
       h("button", { title: "Åbn log-monitor", text: ">_", onclick: (e) => { e.stopPropagation(); connectNet(dv); } })));
   el.addEventListener("click", async () => {
     if (!dv.host) return;
