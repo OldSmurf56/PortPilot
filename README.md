@@ -45,6 +45,7 @@ Windows Firewall spørger muligvis, om PortPilot må bruge netværket. Sig ja ti
 - For ESP32 gemmes den aktive firmware også som OTA-fil, så den kan uploades over netværket.
 - Gendan via ⤓ Flash → *Eller gendan en backup*: hele flash'en (`0x0`) eller kun firmwaren. Backups ligger i `Dokumenter\PortPilot\backups`.
 - Backupfilerne indeholder Wi-Fi-kodeord og API-nøgler, så del dem ikke.
+- **Gendan over netværket (⤓ på et ESPHome-kort):** sender en gemt OTA-fil til enheden med ESPHomes OTA-protokol, inklusive kodeord og komprimering. Brug ESPHome-dashboardets *Download → OTA format* eller PortPilots backup-OTA-fil. Det giver en hurtig vej tilbage, hvis en opdatering ikke virker, uden at nedgradere ESPHome i Home Assistant. Backup over netværket kan ikke lade sig gøre, for ESPHome kan ikke læse flash'en ud.
 
 **Netværk**
 - Finder ESPHome-enheder automatisk (mDNS) og viser deres logs via det native API, ligesom "Logs" i ESPHome-dashboardet.

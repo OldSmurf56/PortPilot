@@ -269,6 +269,20 @@ header .upd{background:var(--acc);color:#04170c;font-weight:700;font-size:12.5px
   <div id="bkLog" style="background:var(--term);border:1px solid var(--line);border-radius:8px;padding:6px 8px;height:150px;overflow:auto;font:12px/1.4 'Cascadia Mono',Consolas,monospace;white-space:pre-wrap;margin-top:8px"></div>
   <div class="row"><button class="ok" id="bkStart">💾 Start backup</button><button id="bkAbort" hidden>Afbryd</button><button id="bkShow" hidden>Vis i mappe</button><button id="bkClose">Luk</button></div>
 </div></div>
+<div class="modal" id="otaModal" hidden><div class="dlg" style="width:min(600px,100%)">
+  <h2 id="oTitle">Gendan over netværket</h2>
+  <p class="hint" style="margin-top:0">Sender en gemt firmware til enheden med ESPHomes OTA, ligesom en trådløs opdatering fra dashboardet. Brug en <b>OTA-fil</b>: ESPHome-dashboardets <i>Download → OTA format</i> eller PortPilots backup-OTA-fil. Enheden genstarter med den valgte firmware og kører den, indtil du installerer igen fra Home Assistant.</p>
+  <div id="oDrop" class="drop" style="border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;cursor:pointer;margin:6px 0 4px"><b id="oFile" style="display:block">Vælg eller træk en .bin-fil hertil</b><span class="hint" id="oFileInfo">eller vælg en backup nedenfor</span></div>
+  <input type="file" id="oInput" accept=".bin" hidden>
+  <label id="oBakRow">Eller vælg en backup <select id="oBak" style="max-width:300px"><option value="">— vælg —</option></select></label>
+  <label>Host / IP <input type="text" id="oHost" class="mono" style="width:220px"></label>
+  <label>OTA-port <input type="number" id="oPort" min="1" max="65535" style="width:110px"></label>
+  <label>OTA-kodeord (tomt hvis ingen) <input type="password" id="oPw" class="mono" style="width:220px" autocomplete="off"></label>
+  <label>Husk kodeordet for denne enhed <input type="checkbox" id="oRemember"></label>
+  <div id="oProg" style="height:8px;border-radius:4px;background:var(--pan2);overflow:hidden;margin-top:10px"><i style="display:block;height:100%;width:0;background:var(--acc);transition:width .2s"></i></div>
+  <div id="oLog" style="background:var(--term);border:1px solid var(--line);border-radius:8px;padding:6px 8px;height:120px;overflow:auto;font:12px/1.4 'Cascadia Mono',Consolas,monospace;white-space:pre-wrap;margin-top:8px"></div>
+  <div class="row"><button class="ok" id="oStart" disabled>⤓ Send firmware</button><button id="oClose">Luk</button></div>
+</div></div>
 <div id="toast" hidden></div>
 
 <script type="text/plain" id="helper-src">/*HELPER_SRC*/</script>
@@ -1335,6 +1349,87 @@ $("fBak").onchange = async () => {
   } catch (e) { toast("Kunne ikke læse backuppen: " + e.message); }
 };
 
+// ---------------------------------------------------------------- restore firmware over the network (ESPHome OTA)
+const O = { dv: null, file: null, running: false };
+function olog(text, cls) { const l = $("oLog"); l.append(h("div", { class: cls || "", text })); l.scrollTop = l.scrollHeight; }
+const otaPortFor = (dv) => (/8266|8285/i.test(dv.txt?.platform || "") ? 8266 : /rp2040/i.test(dv.txt?.platform || "") ? 2040 : 3232);
+
+async function openOta(dv) {
+  if (O.running) { $("otaModal").hidden = false; return; }
+  O.dv = dv; O.file = null;
+  const saved = S.settings.net?.[dv.id] || {};
+  $("oTitle").textContent = `Gendan ${dv.label} over netværket`;
+  $("oHost").value = dv.host || ""; $("oPort").value = saved.otaPort || otaPortFor(dv);
+  $("oPw").value = saved.otaPassword || ""; $("oRemember").checked = !!saved.otaPassword;
+  $("oFile").textContent = "Vælg eller træk en .bin-fil hertil"; $("oFileInfo").textContent = "eller vælg en backup nedenfor";
+  $("oProg").firstChild.style.width = "0"; $("oLog").replaceChildren(); $("oStart").disabled = true;
+  $("otaModal").hidden = false;
+  if (!S.live) { olog("Gendannelse virker i den installerede app."); return; }
+  // backups that carry an OTA file
+  const sel = $("oBak"); sel.replaceChildren(h("option", { value: "", text: "— vælg —" }));
+  const files = (await S.desktop.fs.readdir(bakDir()).catch(() => [])).filter((e) => e.isFile && /\.json$/i.test(e.name)).map((e) => e.name).sort().reverse().slice(0, 40);
+  for (const f of files) {
+    try {
+      const info = JSON.parse(await S.desktop.fs.readFile(`${bakDir()}\\${f}`, "utf8"));
+      if (!info.otaFile) continue;
+      const when = new Date(info.created).toLocaleString("da-DK", { dateStyle: "short", timeStyle: "short" });
+      sel.append(h("option", { value: info.otaFile, text: `${info.nickname || info.name} · ${when}` }));
+    } catch {}
+  }
+  $("oBakRow").hidden = sel.options.length < 2;
+}
+
+function otaSetFile(name, bytes) {
+  const full = bytes.length > 0x8002 && bytes[0x8000] === 0xaa && bytes[0x8001] === 0x50;
+  if (full) { O.file = null; $("oStart").disabled = true; $("oFile").textContent = name; $("oFileInfo").textContent = "⚠ Det er en komplet flash-kopi / factory-fil (med partitionstabel). Over netværket kan kun en OTA-fil bruges — vælg OTA-filen, eller gendan den komplette kopi via USB (⤓ Flash)."; return; }
+  O.file = { name, bytes };
+  $("oFile").textContent = name;
+  $("oFileInfo").textContent = `${(bytes.length / 1024).toFixed(0)} kB · ${bytes[0] === 0xe9 ? "ESP-firmware" : "⚠ starter ikke som en ESP-firmware (0xE9) — er det den rigtige fil?"}`;
+  $("oStart").disabled = false;
+}
+$("oDrop").onclick = () => $("oInput").click();
+$("oInput").onchange = async () => { const f = $("oInput").files[0]; if (f) otaSetFile(f.name, new Uint8Array(await f.arrayBuffer())); $("oInput").value = ""; };
+$("oDrop").addEventListener("dragover", (e) => { e.preventDefault(); $("oDrop").style.borderColor = "var(--acc)"; });
+$("oDrop").addEventListener("dragleave", () => { $("oDrop").style.borderColor = ""; });
+$("oDrop").addEventListener("drop", async (e) => { e.preventDefault(); $("oDrop").style.borderColor = ""; const f = e.dataTransfer.files[0]; if (f) otaSetFile(f.name, new Uint8Array(await f.arrayBuffer())); });
+$("oBak").onchange = async () => { const f = $("oBak").value; if (!f) return; try { otaSetFile(f, await S.desktop.fs.readFile(`${bakDir()}\\${f}`)); } catch (e) { toast("Kunne ikke læse filen: " + e.message); } };
+$("oClose").onclick = () => ($("otaModal").hidden = true);
+
+$("oStart").onclick = async () => {
+  if (!S.live || !O.file || O.running) return;
+  const d = S.desktop, dv = O.dv, host = $("oHost").value.trim(), port = +$("oPort").value || 3232, pw = $("oPw").value;
+  if (!host) { toast("Angiv host eller IP"); return; }
+  // remember port (and the password when asked) for this device
+  const cur = S.settings.net[dv.id] || { type: "api", name: dv.name, label: dv.label, host: dv.host, port: dv.port, key: dv.key };
+  S.settings.net[dv.id] = { ...cur, otaPort: port, otaPassword: $("oRemember").checked ? pw : undefined };
+  saveSettings();
+  const dir = `${S.dir}\\ota`; await d.fs.mkdir(dir, { recursive: true });
+  const path = `${dir}\\${O.file.name.replace(/[^\w.-]/g, "_")}`;
+  await d.fs.writeFile(path, O.file.bytes);
+  O.running = true; $("oStart").disabled = true; $("oLog").replaceChildren();
+  const bar = $("oProg").firstChild; bar.style.width = "0";
+  const sess = S.sessions.get(dv.id);
+  if (sess) sysLine(sess, `⤓ Sender ${O.file.name} via OTA — enheden genstarter bagefter`);
+  const pr = d.childProcess.spawn(S.exe, ["ota", host, String(port), path]);
+  pr.stdout.on("data", lineReader((l) => {
+    const t = l[0], rest = l.slice(2);
+    if (t === "P") bar.style.width = Math.min(100, +rest) + "%";
+    else if (t === "M") olog(rest);
+    else if (t === "E") olog("✖ " + rest, "dn");
+    else if (t === "S" && rest === "done") olog("✔ Firmwaren er sendt — enheden genstarter nu.", "up");
+  }));
+  pr.on("error", (e) => olog("Kunne ikke starte: " + e.message, "dn"));
+  pr.on("exit", (code) => {
+    O.running = false; $("oStart").disabled = false;
+    const ok = code === 0;
+    if (ok) bar.style.width = "100%";
+    if (S.settings.notify) d.notification.show({ body: `${dv.label}: ${ok ? "firmware gendannet via OTA" : "OTA-gendannelse fejlede"}` }).catch(() => {});
+    beep(ok);
+    if (sess) sysLine(sess, ok ? "✔ OTA færdig — logs kommer igen, når enheden er oppe" : "✖ OTA fejlede");
+  });
+  pr.stdin.write(pw + "\n");
+};
+
 // ---------------------------------------------------------------- network devices (ESPHome API + raw TCP)
 const netId = (type, name, host, port) => (type === "api" ? `esp:${name}` : `tcp:${host}:${port}`);
 function netDevices() {
@@ -1380,6 +1475,7 @@ function netCard(dv) {
     h("span", { class: "det", text: det }),
     h("span", { class: "acts" },
       h("button", { title: "Redigér / API-nøgle", text: "✎", onclick: (e) => { e.stopPropagation(); editNet(dv); } }),
+      dv.type === "api" && h("button", { title: "Gendan firmware over netværket (OTA)", text: "⤓", onclick: (e) => { e.stopPropagation(); openOta(dv); } }),
       h("button", { title: "Åbn log-monitor", text: ">_", onclick: (e) => { e.stopPropagation(); connectNet(dv); } })));
   el.addEventListener("click", async () => {
     if (!dv.host) return;

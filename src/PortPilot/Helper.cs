@@ -66,8 +66,9 @@ static class CpbHelper
             if (args.Length >= 3 && args[0] == "serial") return Serial(args[1], int.Parse(args[2]));
             if (args.Length >= 3 && args[0] == "tcp") return Tcp(args[1], int.Parse(args[2]));
             if (args.Length >= 1 && args[0] == "mdns") { MdnsScan(); return 0; }
+            if (args.Length >= 4 && args[0] == "ota") return Ota(args[1], int.Parse(args[2]), args[3]);
             if (args.Length >= 1 && args[0] == "version") { Console.WriteLine("portpilot-helper 4"); return 0; }
-            Console.Error.WriteLine("usage: PortPilot watch | serial COMx baud | tcp host port | mdns");
+            Console.Error.WriteLine("usage: PortPilot watch | serial COMx baud | tcp host port | mdns | ota host port file.bin");
             return 2;
         }
         catch (Exception ex)
@@ -820,6 +821,150 @@ static class CpbHelper
         wantOpen = false;
         TcpClose("closed");
         return 0;
+    }
+
+    // ------------------------------------------------------------------ ESPHome OTA upload (same protocol as esphome/espota2.py)
+    // Password (may be empty) is read from the first stdin line. Output: "P <percent>", "M <info>", "E <error>", "S done".
+    static readonly byte[] OtaMagic = { 0x6C, 0x26, 0xF7, 0x5C, 0x45 };
+
+    static string OtaError(byte code)
+    {
+        switch (code)
+        {
+            case 0x80: return "enheden afviste forbindelsen (forkert magic) — er det den rigtige OTA-port?";
+            case 0x81: return "enheden kunne ikke forberede opdateringen";
+            case 0x82: return "forkert OTA-kodeord";
+            case 0x83: return "fejl under skrivning til flash";
+            case 0x84: return "fejl ved afslutning af opdateringen";
+            case 0x85: return "ESP8266: genstart enheden manuelt én gang efter seriel flash, og prøv igen";
+            case 0x86: return "enhedens nuværende flash-konfiguration passer ikke";
+            case 0x87: return "den nye firmware passer ikke til enhedens flash-konfiguration";
+            case 0x88: case 0x89: return "der er ikke plads til firmwaren på enheden";
+            case 0x8A: return "enheden har ingen OTA-partition";
+            case 0x8B: return "kontrolsummen (MD5) passede ikke — filen blev beskadiget undervejs";
+            case 0x8C: return "der er ikke plads til firmwaren på enheden (RP2040)";
+            case 0x8D: return "enheden kræver signeret firmware, og signaturen passede ikke";
+            case 0x8E: return "enheden understøtter ikke denne type opdatering";
+            case 0x93: return "enheden har downgrade-beskyttelse og nægter en ældre firmware end den, den kører nu";
+            case 0x94: return "enheden kræver krypteret OTA (ota: encryption: i YAML'en) — det understøtter PortPilot ikke endnu; gendan via USB eller via ESPHome i HA";
+            case 0x95: return "enheden er i gang med en anden opdatering — vent og prøv igen";
+            default: return "ukendt fejl fra enheden (0x" + code.ToString("X2") + ")";
+        }
+    }
+
+    static byte[] OtaRead(NetworkStream s, int n, string what, int expect)
+    {
+        var buf = new byte[n];
+        int got = 0;
+        while (got < n)
+        {
+            int r = s.Read(buf, got, n - got);
+            if (r <= 0) throw new IOException("forbindelsen blev lukket af enheden (ved " + what + ")");
+            got += r;
+        }
+        // error codes are checked on every answer (as esphome's check_error does), except raw nonce bytes
+        if (expect != -2 && buf[0] >= 0x80) throw new Exception(OtaError(buf[0]));
+        if (expect >= 0 && buf[0] != expect) throw new Exception("uventet svar ved " + what + ": 0x" + buf[0].ToString("X2"));
+        return buf;
+    }
+
+    static void OtaSend(NetworkStream s, byte[] b) { s.Write(b, 0, b.Length); s.Flush(); }
+
+    static string Hex(byte[] b)
+    {
+        var sb = new StringBuilder(b.Length * 2);
+        foreach (var x in b) sb.Append(x.ToString("x2"));
+        return sb.ToString();
+    }
+
+    static int Ota(string host, int port, string file)
+    {
+        string password = "";
+        try { password = Console.In.ReadLine() ?? ""; } catch { }
+        try
+        {
+            var data = File.ReadAllBytes(file);
+            Emit("M Forbinder til " + host + ":" + port + " …");
+            using (var c = new TcpClient())
+            {
+                c.NoDelay = true;
+                var ar = c.BeginConnect(host, port, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(8000)) throw new Exception("ingen forbindelse til " + host + ":" + port + " (timeout) — er enheden tændt, og er OTA-porten rigtig?");
+                c.EndConnect(ar);
+                var s = c.GetStream();
+                s.ReadTimeout = 20000; s.WriteTimeout = 30000;
+
+                OtaSend(s, OtaMagic);
+                int version = OtaRead(s, 2, "version", 0x00)[1];
+                if (version != 1 && version != 2) throw new Exception("ukendt OTA-protokolversion " + version);
+
+                OtaSend(s, new byte[] { 0x03 }); // we support: compression | SHA-256 auth
+                bool gzip = OtaRead(s, 1, "features", -1)[0] == 0x46;
+                byte[] upload = data;
+                if (gzip)
+                {
+                    using (var ms = new MemoryStream())
+                    {
+                        using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress, true))
+                            gz.Write(data, 0, data.Length);
+                        upload = ms.ToArray();
+                    }
+                }
+                Emit("M ESPHome OTA v" + version + (gzip ? ", komprimeret upload" : ""));
+
+                byte auth = OtaRead(s, 1, "auth", -1)[0];
+                if (auth == 0x01 || auth == 0x02)
+                {
+                    if (password.Length == 0) throw new Exception("enheden kræver et OTA-kodeord (ota: password: i YAML'en)");
+                    bool sha = auth == 0x02;
+                    var nonce = Encoding.ASCII.GetString(OtaRead(s, sha ? 64 : 32, "nonce", -2));
+                    Func<byte[], byte[]> hash = (b) =>
+                    {
+                        if (sha) using (var h = System.Security.Cryptography.SHA256.Create()) return h.ComputeHash(b);
+                        using (var h = System.Security.Cryptography.MD5.Create()) return h.ComputeHash(b);
+                    };
+                    string cnonce = Hex(hash(Encoding.ASCII.GetBytes(Guid.NewGuid().ToString())));
+                    OtaSend(s, Encoding.ASCII.GetBytes(cnonce));
+                    string result = Hex(hash(Encoding.UTF8.GetBytes(password + nonce + cnonce)));
+                    OtaSend(s, Encoding.ASCII.GetBytes(result));
+                    OtaRead(s, 1, "kodeord", 0x41);
+                    Emit("M Kodeord godkendt (" + (sha ? "SHA-256" : "MD5") + ")");
+                }
+                else if (auth != 0x41) throw new Exception("uventet svar ved login: 0x" + auth.ToString("X2"));
+
+                int n = upload.Length;
+                OtaSend(s, new byte[] { (byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n });
+                OtaRead(s, 1, "størrelse", 0x42);
+                using (var md5 = System.Security.Cryptography.MD5.Create())
+                    OtaSend(s, Encoding.ASCII.GetBytes(Hex(md5.ComputeHash(upload))));
+                OtaRead(s, 1, "kontrolsum", 0x43);
+
+                c.NoDelay = false;
+                c.SendBufferSize = 8192;
+                int last = -1;
+                for (int off = 0; off < n; off += 8192)
+                {
+                    int len = Math.Min(8192, n - off);
+                    s.Write(upload, off, len);
+                    if (version >= 2) OtaRead(s, 1, "blok", 0x47);
+                    int pct = (int)((long)(off + len) * 100 / n);
+                    if (pct != last) { last = pct; Emit("P " + pct); }
+                }
+                s.Flush();
+                c.NoDelay = true;
+                Emit("M Venter på at enheden skriver firmwaren …");
+                OtaRead(s, 1, "modtaget", 0x44);
+                OtaRead(s, 1, "afslutning", 0x45);
+                OtaSend(s, new byte[] { 0x00 });
+                Emit("S done");
+                return 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            Emit("E " + ex.Message.Replace('\r', ' ').Replace('\n', ' '));
+            return 1;
+        }
     }
 }
 }

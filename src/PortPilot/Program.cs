@@ -8,7 +8,7 @@ namespace PortPilot
     static class Program
     {
         // PortPilot.exe also runs its own background helpers (started by the UI with these arguments).
-        static readonly string[] HelperModes = { "watch", "serial", "tcp", "mdns", "version" };
+        static readonly string[] HelperModes = { "watch", "serial", "tcp", "mdns", "ota", "version" };
 
         [STAThread]
         static int Main(string[] args)
