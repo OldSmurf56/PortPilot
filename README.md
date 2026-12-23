@@ -40,6 +40,12 @@ Windows Firewall spørger muligvis, om PortPilot må bruge netværket. Sig ja ti
 - Træk en `.bin` ind. Adressen foreslås ud fra filnavnet: *factory/merged* → `0x0`, ellers `0x10000`.
 - Finder esptool automatisk i PATH, Arduino IDE, PlatformIO eller Python, eller i en sti du angiver under ⚙.
 
+**Backup og gendannelse (💾)**
+- Læser hele flash'en ud af en ESP32/ESP8266 over USB: bootloader, partitionstabel, firmware og indstillinger. Gem en kopi før en opdatering.
+- For ESP32 gemmes den aktive firmware også som OTA-fil, så den kan uploades over netværket.
+- Gendan via ⤓ Flash → *Eller gendan en backup*: hele flash'en (`0x0`) eller kun firmwaren. Backups ligger i `Dokumenter\PortPilot\backups`.
+- Backupfilerne indeholder Wi-Fi-kodeord og API-nøgler, så del dem ikke.
+
 **Netværk**
 - Finder ESPHome-enheder automatisk (mDNS) og viser deres logs via det native API, ligesom "Logs" i ESPHome-dashboardet.
 - Rå TCP-seriel til ser2net, ESP-Link, ESPHome `stream_server` m.m.

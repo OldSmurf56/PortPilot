@@ -164,6 +164,7 @@ header .upd{background:var(--acc);color:#04170c;font-weight:700;font-size:12.5px
     <select id="resetMode" class="ser" title="Reset-metode"><option value="en">⟳ Reset (RTS→EN)</option><option value="usbjtag">⟳ Reset (ESP native USB)</option><option value="dtr">⟳ Reset (DTR, Arduino)</option><option value="boot">⤓ ESP download-mode</option></select>
     <button id="bReset" class="ser">Kør</button>
     <span class="sep ser"></span>
+    <button id="bBakT" class="ser" title="Backup: læs hele flash'en ud til en .bin-fil">💾 Backup</button>
     <button id="bFlashT" class="ser" title="Flash firmware (.bin) med esptool">⤓ Flash</button>
   </div>
   <div id="plotWrap" hidden><canvas id="plot"></canvas><div id="plotLegend"></div><div id="plotGrip" title="Træk for at ændre højden"></div></div>
@@ -234,6 +235,7 @@ header .upd{background:var(--acc);color:#04170c;font-weight:700;font-size:12.5px
   <h2 id="fTitle">Flash firmware</h2>
   <div id="drop"><b id="fFile">Vælg eller træk en .bin-fil hertil</b><span class="hint" id="fFileInfo">ESPHome: brug "Factory"-filen til nye boards, "OTA"-filen til opdatering.</span></div>
   <input type="file" id="fInput" accept=".bin" hidden>
+  <label id="fBakRow">Eller gendan en backup <select id="fBak" style="max-width:300px"><option value="">— vælg —</option></select></label>
   <label>Adresse <select id="fOffset"><option value="0x0">0x0 — factory / merged (komplet image)</option><option value="0x10000">0x10000 — kun app (bootloader findes allerede)</option></select></label>
   <label>Baudrate <select id="fBaud"><option>115200</option><option>230400</option><option selected>460800</option><option>921600</option></select></label>
   <label>Slet hele flash først (erase) <input type="checkbox" id="fErase"></label>
@@ -256,6 +258,17 @@ header .upd{background:var(--acc);color:#04170c;font-weight:700;font-size:12.5px
   <div id="nPy" class="hint"></div>
   <div class="row"><button type="submit" class="ok">Gem og forbind</button><button type="button" id="nSaveOnly">Gem</button><button type="button" id="nDelete">Slet</button><button type="button" id="nCancel">Annullér</button></div>
 </form></div>
+<div class="modal" id="bakModal" hidden><div class="dlg" style="width:min(600px,100%)">
+  <h2 id="bTitle">Backup</h2>
+  <p class="hint" style="margin-top:0">Læser <b>hele</b> flash'en ud med esptool: bootloader, partitionstabel, firmware og indstillinger (NVS). Kan senere flashes tilbage til <span class="mono">0x0</span>, så enheden er præcis som nu. Enheden genstarter og er offline, mens den læses (ca. 1 min pr. 4 MB ved 460800 baud).</p>
+  <p class="hint" style="color:var(--amb)">Filen indeholder Wi-Fi-kodeord og API-nøgler — del den ikke.</p>
+  <label>Baudrate <select id="bkBaud"><option>115200</option><option>230400</option><option selected>460800</option><option>921600</option></select></label>
+  <label>Gem også den aktive firmware som OTA-fil (ESP32) <input type="checkbox" id="bkOta" checked></label>
+  <p class="hint" id="bkTool"></p>
+  <div id="bkProg" style="height:8px;border-radius:4px;background:var(--pan2);overflow:hidden;margin-top:10px"><i style="display:block;height:100%;width:0;background:var(--acc);transition:width .2s"></i></div>
+  <div id="bkLog" style="background:var(--term);border:1px solid var(--line);border-radius:8px;padding:6px 8px;height:150px;overflow:auto;font:12px/1.4 'Cascadia Mono',Consolas,monospace;white-space:pre-wrap;margin-top:8px"></div>
+  <div class="row"><button class="ok" id="bkStart">💾 Start backup</button><button id="bkAbort" hidden>Afbryd</button><button id="bkShow" hidden>Vis i mappe</button><button id="bkClose">Luk</button></div>
+</div></div>
 <div id="toast" hidden></div>
 
 <script type="text/plain" id="helper-src">/*HELPER_SRC*/</script>
@@ -424,6 +437,7 @@ function card(p) {
     h("span", { class: "det", text: det || " " }),
     h("span", { class: "acts" },
       h("button", { title: "Kaldenavn", text: "✎", onclick: (e) => { e.stopPropagation(); editNick(p); } }),
+      p.kind === "usb" && h("button", { title: "Backup: læs hele flash'en ud til en .bin-fil", text: "💾", onclick: (e) => { e.stopPropagation(); openBackup(p.port); } }),
       p.kind === "usb" && h("button", { title: "Flash firmware", text: "⤓", onclick: (e) => { e.stopPropagation(); openFlash(p.port); } }),
       h("button", { title: "Seriel monitor", text: ">_", onclick: (e) => { e.stopPropagation(); openSession(p.port); } })));
   el.addEventListener("click", async () => {
@@ -438,6 +452,7 @@ function card(p) {
       { label: `Kopiér ${p.port}`, click: () => copyText(p.port) },
       { label: "Åbn seriel monitor…", click: () => openSession(p.port) },
       { label: "Kaldenavn…", click: () => editNick(p) },
+      { label: "Backup af flash…", click: () => openBackup(p.port) },
       { label: "Flash firmware…", click: () => openFlash(p.port) },
       { type: "separator" },
       { label: "Kopiér enheds-ID", click: () => copyText(p.instance || "") },
@@ -1081,6 +1096,7 @@ async function openFlash(port) {
   $("fProg").firstChild.style.width = "0"; $("fLog").replaceChildren();
   $("fStart").disabled = !F.file;
   $("flashModal").hidden = false;
+  listBackups(port);
   if (!S.live) { $("fTool").textContent = "Flash virker i den installerede app."; return; }
   if (S.busy[port] === "busy" && !S.sessions.has(port)) flog("⚠ Porten er åben i et andet program — luk det først, ellers fejler esptool.");
   $("fTool").textContent = "Leder efter esptool…";
@@ -1157,6 +1173,166 @@ $("fStart").onclick = async () => {
     if (s2) { s2.flashing = false; s2.yieldWhy = null; sysLine(s2, ok ? "✔ Flash færdig" : "✖ Flash fejlede"); setTimeout(() => cmd(s2, "OPEN"), 1200); }
     else if (ok && $("fMon").checked) setTimeout(() => openSession(port), 1500);
   });
+};
+
+// ---------------------------------------------------------------- backup (read the whole flash with esptool)
+const B = { port: null, proc: null, running: false, last: null };
+const bakDir = () => `${S.settings.logDir}\\backups`;
+function blog(text, cls) { const l = $("bkLog"); l.append(h("div", { class: cls || "", text })); l.scrollTop = l.scrollHeight; }
+
+async function openBackup(port) {
+  if (B.running) { $("bakModal").hidden = false; return; }
+  B.port = port; B.last = null;
+  const p = S.ports.get(port);
+  $("bTitle").textContent = `Backup ${port}${p ? " — " + titleOf(p) : ""}`;
+  $("bkBaud").value = String(S.settings.flash?.baud || 460800);
+  $("bkProg").firstChild.style.width = "0"; $("bkLog").replaceChildren(); $("bkShow").hidden = true;
+  $("bkStart").disabled = false;
+  $("bakModal").hidden = false;
+  if (!S.live) { $("bkTool").textContent = "Backup virker i den installerede app."; $("bkStart").disabled = true; return; }
+  if (S.busy[port] === "busy" && !S.sessions.has(port)) blog("⚠ Porten er åben i et andet program — luk det først, ellers fejler esptool.");
+  $("bkTool").textContent = "Leder efter esptool…";
+  const t = await findEsptool();
+  $("bkTool").textContent = t ? `esptool ${t.ver} — ${t.label} · gemmes i ${bakDir()}` : "esptool blev ikke fundet — se Flash-dialogen (⤓) for hvordan den installeres.";
+  $("bkStart").disabled = !t;
+}
+$("bkClose").onclick = () => ($("bakModal").hidden = true);
+$("bkAbort").onclick = () => B.proc?.kill().catch(() => {});
+$("bkShow").onclick = () => B.last && S.desktop.shell.showItemInFolder(B.last).catch(() => {});
+$("bBakT").onclick = () => S.active && openBackup(S.active);
+
+// run esptool and stream its output; resolves with { code, out }
+function runEsptool(t, args, onLine) {
+  return new Promise((resolve) => {
+    let buf = "", out = "";
+    const onOut = (chunk) => {
+      buf += chunk; out += chunk;
+      const parts = buf.split(/\r\n|\n|\r/); buf = parts.pop();
+      for (const l of parts) if (l.trim()) onLine(l.trim());
+    };
+    const pr = S.desktop.childProcess.spawn(t.cmd, [...t.pre, ...args]);
+    B.proc = pr;
+    pr.stdout.on("data", onOut); pr.stderr.on("data", onOut);
+    pr.on("error", (e) => { onLine("Kunne ikke starte esptool: " + e.message); });
+    pr.on("exit", (code) => { onOut("\n"); B.proc = null; resolve({ code, out }); });
+  });
+}
+
+// find the running app in an ESP32 flash image: partition table at 0x8000, otadata picks ota_N
+function activeApp(img) {
+  const dv = new DataView(img.buffer, img.byteOffset, img.byteLength);
+  const parts = [];
+  for (let o = 0x8000; o + 32 <= Math.min(img.length, 0x9000); o += 32) {
+    if (img[o] !== 0xaa || img[o + 1] !== 0x50) break;
+    const label = new TextDecoder().decode(img.subarray(o + 12, o + 28)).replace(/\0.*$/, "");
+    parts.push({ type: img[o + 2], sub: img[o + 3], off: dv.getUint32(o + 4, true), size: dv.getUint32(o + 8, true), label });
+  }
+  if (!parts.length) return null;
+  const apps = parts.filter((x) => x.type === 0x00);
+  const otas = apps.filter((x) => x.sub >= 0x10 && x.sub <= 0x1f).sort((a, b) => a.sub - b.sub);
+  let app = apps.find((x) => x.sub === 0x00) || otas[0];
+  const od = parts.find((x) => x.type === 0x01 && x.sub === 0x00);
+  if (od && otas.length && od.off + 0x2000 <= img.length) {
+    const seqs = [0, 0x1000].map((k) => dv.getUint32(od.off + k, true)).filter((v) => v !== 0xffffffff && v !== 0);
+    if (seqs.length) app = otas[(Math.max(...seqs) - 1) % otas.length];
+  }
+  if (!app || app.off + 24 > img.length || img[app.off] !== 0xe9) return null;
+  // length of the app image: header + segments, padded checksum, optional SHA-256
+  let o = app.off + 24;
+  const segs = img[app.off + 1];
+  for (let i = 0; i < segs; i++) { if (o + 8 > img.length) return null; o += 8 + dv.getUint32(o + 4, true); }
+  let len = o - app.off;
+  len += 16 - (len % 16); // checksum byte sits at the end of 16-byte alignment
+  if (img[app.off + 23] === 1) len += 32;
+  if (len > app.size) return null;
+  return { ...app, len };
+}
+
+$("bkStart").onclick = async () => {
+  if (B.running || !S.live) return;
+  const t = await findEsptool(); if (!t) return;
+  const d = S.desktop, port = B.port, baud = $("bkBaud").value, sess = S.sessions.get(port), p = S.ports.get(port);
+  B.running = true; $("bkStart").disabled = true; $("bkAbort").hidden = false; $("bkShow").hidden = true; $("bkLog").replaceChildren();
+  const bar = $("bkProg").firstChild; bar.style.width = "0";
+  if (sess) { sess.yieldWhy = "backup"; sess.flashing = true; cmd(sess, "CLOSE"); sysLine(sess, "💾 Læser flash'en ud…"); }
+  await new Promise((r) => setTimeout(r, 400));
+  const done = (ok, msg) => {
+    B.running = false; $("bkStart").disabled = false; $("bkAbort").hidden = true;
+    blog(msg, ok ? "up" : "dn");
+    if (S.settings.notify) d.notification.show({ body: `${port}: ${ok ? "backup gemt" : "backup fejlede"}` }).catch(() => {});
+    beep(ok);
+    const s2 = S.sessions.get(port);
+    if (s2) { s2.flashing = false; s2.yieldWhy = null; sysLine(s2, ok ? "💾 Backup færdig" : "💾 Backup fejlede"); setTimeout(() => cmd(s2, "OPEN"), 1200); }
+  };
+  try {
+    // 1) chip, MAC and flash size
+    blog("> esptool flash-id", "mut");
+    const id = await runEsptool(t, ["--port", port, "--baud", baud, t.v5 ? "flash-id" : "flash_id"], (l) => blog(l));
+    if (id.code !== 0) return done(false, `✖ Kunne ikke kontakte chippen (kode ${id.code}). Sidder boardet i, og er porten fri?`);
+    const chip = (/Chip (?:is|type:)\s*([A-Za-z0-9]+(?:-[A-Za-z0-9]+)?)/i.exec(id.out) || [])[1] || "ESP";
+    const mac = (/MAC:\s*([0-9a-f]{2}(?::[0-9a-f]{2}){5})/i.exec(id.out) || [])[1] || "";
+    const mb = +((/flash size:\s*(\d+)\s*MB/i.exec(id.out) || [])[1] || 0);
+    const size = mb ? "0x" + (mb * 1024 * 1024).toString(16) : "ALL";
+    // 2) read everything
+    await d.fs.mkdir(bakDir(), { recursive: true });
+    const nice = ((p && nickOf(p)) || chip).replace(/[^\w æøåÆØÅ.-]/g, "").trim().replace(/\s+/g, "_") || "esp";
+    const base = `${bakDir()}\\${nice}_${mac.replace(/:/g, "") || port}_${stamp()}`;
+    blog(`> esptool read-flash 0 ${size} → ${base.split("\\").pop()}.bin`, "mut");
+    const rd = await runEsptool(t, ["--port", port, "--baud", baud, t.v5 ? "read-flash" : "read_flash", "0", size, `${base}.bin`], (l) => {
+      const pm = /(\d+(?:\.\d+)?)\s?%/.exec(l);
+      if (pm) { bar.style.width = Math.min(100, +pm[1]) + "%"; const last = $("bkLog").lastChild; if (last && /%/.test(last.textContent)) { last.textContent = l; return; } }
+      blog(l, /error|fatal|failed/i.test(l) ? "dn" : "");
+    });
+    if (rd.code !== 0 || !(await d.fs.exists(`${base}.bin`))) return done(false, `✖ esptool sluttede med kode ${rd.code}`);
+    bar.style.width = "100%";
+    // 3) info file + optional OTA extract
+    const img = await d.fs.readFile(`${base}.bin`);
+    const info = { port, name: p ? titleOf(p) : port, nickname: p ? nickOf(p) : "", key: p?.key || null, vidPid: p?.vp || null, chip, mac, flashSize: mb ? `${mb}MB` : null, bytes: img.length, created: new Date().toISOString(), esptool: t.ver, restoreOffset: "0x0" };
+    if ($("bkOta").checked && !/8266|8285/.test(chip)) {
+      const app = activeApp(img);
+      if (app) {
+        await d.fs.writeFile(`${base}-ota.bin`, img.subarray(app.off, app.off + app.len));
+        Object.assign(info, { otaFile: `${base.split("\\").pop()}-ota.bin`, appPartition: app.label, appOffset: "0x" + app.off.toString(16), appBytes: app.len });
+        blog(`OTA-fil gemt: aktiv firmware fra partition "${app.label}" (0x${app.off.toString(16)}, ${(app.len / 1024).toFixed(0)} kB)`, "up");
+      } else blog("Fandt ingen aktiv firmware at gemme som OTA-fil (den komplette backup er stadig gemt).", "mut");
+    }
+    await d.fs.writeFile(`${base}.json`, JSON.stringify(info, null, 2), "utf8");
+    B.last = `${base}.bin`; $("bkShow").hidden = false;
+    done(true, `✔ Backup gemt: ${base.split("\\").pop()}.bin (${(img.length / 1048576).toFixed(1)} MB${mac ? ", MAC " + mac : ""}). Gendan via ⤓ Flash → "Eller gendan en backup".`);
+  } catch (e) { done(false, "✖ " + e.message); }
+};
+
+// restore: list saved backups in the flash dialog
+async function listBackups(port) {
+  const sel = $("fBak"); sel.replaceChildren(h("option", { value: "", text: "— vælg —" }));
+  if (!S.live) { $("fBakRow").hidden = true; return; }
+  const p = S.ports.get(port);
+  const files = (await S.desktop.fs.readdir(bakDir()).catch(() => [])).filter((e) => e.isFile && /\.json$/i.test(e.name)).map((e) => e.name).sort().reverse().slice(0, 40);
+  const items = [];
+  for (const f of files) {
+    try {
+      const info = JSON.parse(await S.desktop.fs.readFile(`${bakDir()}\\${f}`, "utf8"));
+      const base = f.replace(/\.json$/i, ""), mine = p && info.key && info.key === p.key;
+      const when = new Date(info.created).toLocaleString("da-DK", { dateStyle: "short", timeStyle: "short" });
+      items.push(h("option", { value: JSON.stringify({ file: `${base}.bin`, off: "0x0" }), text: `${mine ? "★ " : ""}${info.nickname || info.name} · ${when} · hele flash (0x0)` }));
+      if (info.otaFile && info.appOffset) items.push(h("option", { value: JSON.stringify({ file: info.otaFile, off: info.appOffset }), text: `${mine ? "★ " : ""}${info.nickname || info.name} · ${when} · kun firmware (${info.appOffset})` }));
+    } catch {}
+  }
+  sel.append(...items);
+  $("fBakRow").hidden = !items.length;
+}
+$("fBak").onchange = async () => {
+  const v = $("fBak").value; if (!v) return;
+  const { file, off } = JSON.parse(v);
+  try {
+    const bytes = await S.desktop.fs.readFile(`${bakDir()}\\${file}`);
+    F.file = { name: file, bytes };
+    $("fFile").textContent = file;
+    if (![...$("fOffset").options].some((o) => o.value === off)) $("fOffset").append(h("option", { value: off, text: `${off} — som i backuppen` }));
+    $("fOffset").value = off;
+    $("fFileInfo").textContent = `${(bytes.length / 1024).toFixed(0)} kB fra backup · ${off === "0x0" ? "gendanner hele flash'en inkl. indstillinger" : "gendanner kun firmwaren til dens egen partition"}`;
+    $("fStart").disabled = false;
+  } catch (e) { toast("Kunne ikke læse backuppen: " + e.message); }
 };
 
 // ---------------------------------------------------------------- network devices (ESPHome API + raw TCP)
