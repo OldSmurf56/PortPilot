@@ -4,22 +4,38 @@
 
 <p align="center">Overblik over COM-porte, seriel monitor, flash med esptool og ESPHome-logs over netværket — i ét lille Windows-program.</p>
 
+<p align="center">
+  <a href="https://github.com/OldSmurf56/PortPilot/releases/latest"><img src="https://img.shields.io/github/v/release/OldSmurf56/PortPilot?label=%E2%AC%87%20Hent%20PortPilot&style=for-the-badge&color=18c46f" alt="Hent PortPilot" height="44"></a>
+</p>
+
 ---
 
-## Hent og kør
+# 🚀 Installation — 3 trin
 
-1. Gå til **[Releases](../../releases/latest)** og hent `PortPilot-x.y.z-win.zip`.
-2. Pak zip-filen ud i **`%LOCALAPPDATA%\Programs\PortPilot`**. Indsæt stien i Stifinderens adresselinje, og opret mappen, hvis den ikke findes. Det kræver ikke administrator, og mappen bliver ikke ryddet op eller synkroniseret af OneDrive.
-3. Start `PortPilot.exe`, og fastgør den gerne til Start (højreklik → **Fastgør til Start**).
-4. Skal den starte med Windows: tryk **Win+R**, skriv `shell:startup`, og læg en genvej til `PortPilot.exe` i den mappe, der åbner.
+> [!IMPORTANT]
+> ### 1️⃣ Hent
+> Klik på den grønne knap ovenfor (eller gå til **[Releases](https://github.com/OldSmurf56/PortPilot/releases/latest)**), og hent **`PortPilot-x.y.z-win.zip`** under *Assets*.
+>
+> ### 2️⃣ Pak ud
+> Pak zip-filen ud i mappen **`%LOCALAPPDATA%\Programs\PortPilot`**<br>
+> *Kopiér stien ind i Stifinderens adresselinje, og opret mappen, hvis den ikke findes. Det kræver ikke administrator.*
+>
+> ### 3️⃣ Start
+> Dobbeltklik på **`PortPilot.exe`**.<br>
+> *Første gang skriver Windows "Windows beskyttede din pc": klik **Flere oplysninger → Kør alligevel**.*
 
-**Opdatering:** Afslut PortPilot (højreklik på ikonet i systembakken → **Afslut**), og pak den nye zip ud oven i den samme mappe. Indstillinger, kaldenavne og API-nøgler ligger for sig i `%LOCALAPPDATA%\PortPilot` og bliver ikke rørt.
+> [!TIP]
+> - **Fastgør til Start:** højreklik på `PortPilot.exe` → **Fastgør til Start**.
+> - **Start sammen med Windows:** tryk **Win+R**, skriv `shell:startup`, og læg en genvej til `PortPilot.exe` i den mappe, der åbner.
+> - **Windows Firewall** spørger måske, om PortPilot må bruge netværket. Sig ja til **private netværk**, ellers kan programmet ikke finde ESPHome-enheder.
 
-Første gang viser Windows sikkert **"Windows beskyttede din pc"**, fordi programmet ikke er kodesigneret. Klik **Flere oplysninger → Kør alligevel**. Kildekoden ligger her i repoet, og hver zip bygges automatisk af GitHub ud fra præcis den kode, så du kan se, hvad du kører.
+### 🔄 Opdatering
 
-Windows Firewall spørger muligvis, om PortPilot må bruge netværket. Sig ja til **private netværk**, ellers kan programmet ikke finde ESPHome-enheder.
+PortPilot viser en grøn **⬆**-knap øverst i vinduet, når der er en ny version. Afslut PortPilot (højreklik på ikonet i systembakken → **Afslut**), og pak den nye zip ud oven i den samme mappe. Indstillinger, kaldenavne og API-nøgler ligger for sig i `%LOCALAPPDATA%\PortPilot` og bliver ikke rørt.
 
-**Krav:** Windows 10 eller 11. .NET Framework 4.8 og Microsoft Edge WebView2 følger med Windows, så der skal normalt ikke installeres noget ekstra.
+<sub>**Krav:** Windows 10 eller 11. .NET Framework 4.8 og Microsoft Edge WebView2 følger med Windows. Windows advarer, fordi programmet ikke er kodesigneret, men kildekoden ligger her i repoet, og hver zip bygges automatisk af GitHub ud fra præcis den kode.</sub>
+
+---
 
 ## Hvad kan den?
 
